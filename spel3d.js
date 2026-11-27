@@ -111,6 +111,10 @@
     // Z and X held: a glance left or right, held longer a look over the shoulder (the blind spot).
     function lookDir(e) { var k = e.key; return k === "z" || k === "Z" ? -1 : k === "x" || k === "X" ? 1 : 0; }
     document.addEventListener("keydown", function (e) {
+      var tag = e.target && e.target.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      var gEl = document.getElementById("game"), pEl = document.getElementById("paused"), rEl = document.getElementById("result");
+      if (!gEl || gEl.hidden || (pEl && !pEl.hidden) || (rEl && !rEl.hidden)) return;
       var d = lookDir(e); if (!d) return;
       if (lookKey !== d) { lookKey = d; lookHeld = 0; }
       e.preventDefault();
@@ -393,7 +397,67 @@
   // ---------- the real map: every street and house out to 500 m ----------
   // Streets are flat ribbons just under the painted ground, so they show past its edge; houses are
   // the map's own outlines raised to walls and a roof, merged into one mesh per 120 m square.
-  var treeParts = null, MAP_R = 500, TILE = 120, mapRoads = null, mapAt = null, mapTiles = {}, mapT = -9, mapMat = null;
+  var treeParts = null, carParts = null, MAP_R = 500, TILE = 120, mapRoads = null, mapAt = null, mapTiles = {}, mapT = -9, mapMat = null, facadeMat = null;
+  function makeFacadeMat() {
+    if (facadeMat) return facadeMat;
+    var cv = document.createElement("canvas"); cv.width = 1024; cv.height = 512;
+    var x = cv.getContext("2d"), S = 256;
+    var styles = [
+      { bg: "#9c3b32", mode: "wood", frame: "#f3f1ea", mullion: true },
+      { bg: "#d9be78", mode: "wood", frame: "#f5f3ec", mullion: true },
+      { bg: "#e0dbd0", mode: "plaster", frame: "#f4f2ec", mullion: false },
+      { bg: "#a85d46", mode: "brick", frame: "#f2efe8", mullion: false },
+      { bg: "#8c9ea8", mode: "wood", frame: "#f4f2ec", mullion: true },
+      { bg: "#cbb99f", mode: "plaster", frame: "#f2efe8", mullion: false },
+      { bg: "#e6e3da", mode: "plaster", frame: "#6a7178", mullion: false },
+      { bg: "#9aa893", mode: "wood", frame: "#f4f2ec", mullion: true }
+    ];
+    styles.forEach(function (st, idx) {
+      var cx = (idx % 4) * S, cy = Math.floor(idx / 4) * S;
+      x.fillStyle = st.bg; x.fillRect(cx, cy, S, S);
+      // Subtle surface texture: Swedish timber boards, brick courses or plaster band.
+      if (st.mode === "wood") {
+        x.fillStyle = "rgba(0,0,0,0.08)";
+        for (var bx = 8; bx < S; bx += 16) x.fillRect(cx + bx, cy, 2, S);
+        x.fillStyle = "rgba(255,255,255,0.05)";
+        for (var bx2 = 10; bx2 < S; bx2 += 16) x.fillRect(cx + bx2, cy, 1, S);
+      } else if (st.mode === "brick") {
+        x.fillStyle = "rgba(255,250,242,0.14)";
+        for (var by = 0; by < S; by += 14) x.fillRect(cx, cy + by, S, 1.5);
+        for (var r = 0; r * 14 < S; r++) {
+          var off = (r % 2) * 16;
+          for (var bkx = off; bkx < S; bkx += 32) x.fillRect(cx + bkx, cy + r * 14, 1.5, 14);
+        }
+      } else {
+        x.fillStyle = "rgba(0,0,0,0.05)"; x.fillRect(cx, cy + S - 6, S, 6);
+        x.fillStyle = "rgba(255,255,255,0.07)"; x.fillRect(cx, cy + 4, S, 3);
+      }
+      // Subtle top eaves/floor-division shadow.
+      x.fillStyle = "rgba(0,0,0,0.10)"; x.fillRect(cx, cy, S, 8);
+      // Window centred in the bay, leaving wide solid margins on the sides for blind-wall sampling.
+      var wx = cx + 77, wy = cy + 60, ww = 102, wh = 118;
+      x.fillStyle = "rgba(0,0,0,0.18)"; x.fillRect(wx - 4, wy + wh + 6, ww + 8, 8);   // sill shadow
+      x.fillStyle = st.frame; x.fillRect(wx - 9, wy - 9, ww + 18, wh + 18);          // outer trim
+      // Glass pane with subtle sky-to-room gradient.
+      var g = x.createLinearGradient(wx, wy, wx, wy + wh);
+      g.addColorStop(0, "#465e75"); g.addColorStop(0.55, "#2b3b4c"); g.addColorStop(1, "#1f2a36");
+      x.fillStyle = g; x.fillRect(wx, wy, ww, wh);
+      // Soft diagonal sky reflection across glass.
+      x.fillStyle = "rgba(215,235,255,0.14)";
+      x.beginPath(); x.moveTo(wx + 8, wy); x.lineTo(wx + 44, wy); x.lineTo(wx + 12, wy + wh); x.lineTo(wx, wy + wh); x.closePath(); x.fill();
+      // Window mullions (spröjs).
+      x.fillStyle = st.frame;
+      x.fillRect(wx + ww / 2 - 3, wy, 6, wh);
+      if (st.mullion) x.fillRect(wx, wy + wh * 0.44, ww, 5);
+      // Crisp metal/stone window sill.
+      x.fillStyle = "#c8c4bc"; x.fillRect(wx - 11, wy + wh + 5, ww + 22, 6);
+    });
+    var tex = new T.CanvasTexture(cv);
+    if (T.SRGBColorSpace) tex.colorSpace = T.SRGBColorSpace;
+    tex.anisotropy = Math.min(4, renderer ? renderer.capabilities.getMaxAnisotropy() : 1);
+    facadeMat = keep(new T.MeshLambertMaterial({ map: tex, vertexColors: true, side: T.DoubleSide }));
+    return facadeMat;
+  }
   function ribbon(pos, pts, w, y) {
     // Cut into pieces of at most 6 m, so the road bends with the hills.
     var fine = [pts[0]];
@@ -419,7 +483,7 @@
   var mapPieces = 0, G3 = null;
   function buildMapRoads(api, A, p) {
     if (mapRoads) mapRoads.forEach(drop);
-    var walk = [], asph = [], r = MAP_R + 150, drv = {};
+    var walk = [], asph = [], cyc = [], foot = [], rbal = [], rail = [], r = MAP_R + 150, drv = {};
     G3.course.pieces.forEach(function (pc) { (pc.st.edges || []).forEach(function (i) { drv[i] = true; }); });
     mapPieces = G3.course.pieces.length;
     A.edges.concat(A.lines || []).forEach(function (e) {
@@ -429,33 +493,92 @@
       var w = api.roadWidth(e);
       ribbon(walk, P, w + api.walkWidth(e), -0.07); ribbon(asph, P, w, -0.035);
     });
+    (A.paths || []).forEach(function (pt) {
+      if (pt.bb[2] < p.x - r || pt.bb[0] > p.x + r || pt.bb[3] < p.y - r || pt.bb[1] > p.y + r) return;
+      if (pt.k === "cycleway") ribbon(cyc, pt.pts, 2.4, -0.05);
+      else ribbon(foot, pt.pts, 1.7, -0.055);
+    });
+    (A.rails || []).forEach(function (rl) {
+      if (rl.bb[2] < p.x - r || rl.bb[0] > p.x + r || rl.bb[3] < p.y - r || rl.bb[1] > p.y + r) return;
+      ribbon(rbal, rl.pts, 4.2, -0.06); ribbon(rail, rl.pts, 1.6, -0.045);
+    });
     mapRoads = [flatMesh(walk, api.COL.walk), flatMesh(asph, api.COL.asph)];
+    if (cyc.length) mapRoads.push(flatMesh(cyc, "#7a5b54"));
+    if (foot.length) mapRoads.push(flatMesh(foot, "#b8b3a6"));
+    if (rbal.length) mapRoads.push(flatMesh(rbal, "#8a8074"));
+    if (rail.length) mapRoads.push(flatMesh(rail, "#3c3f44"));
     mapRoads.forEach(function (m) { scene.add(m); });
     mapAt = { x: p.x, y: p.y };
   }
   function buildTile(api, A, tx, ty) {
-    var pos = [], nrm = [], col = [], hidden = 0, COL = api.COL;
+    var pos = [], nrm = [], col = [], wPos = [], wNrm = [], wCol = [], wUv = [], hidden = 0, COL = api.COL;
     var hs = api.housesNear(A, tx * TILE + TILE / 2, ty * TILE + TILE / 2, TILE / 2, true).filter(function (h) {
       return Math.floor(h.cx / TILE) === tx && Math.floor(h.cy / TILE) === ty;
     });
+    var plinthCol = new T.Color(0x74716c), flatRoofCols = [new T.Color(0x4c5158), new T.Color(0x5c5852), new T.Color(0x43484f)];
+    var indStyles = [2, 3, 5, 6];
     hs.forEach(function (h) {
       if (h.hide) { hidden++; return; }
       var P = h.pts, n = P.length, area = 0, i;
       for (i = 0; i < n; i++) { var a = P[i], b = P[(i + 1) % n]; area += a.x * b.y - b.x * a.y; }
-      var H = h.h || 5.5 + (h.id % 5) * 0.9, sgn = area > 0 ? 1 : -1;
-      var wc = new T.Color(COL.houses[h.id % COL.houses.length]), rc = new T.Color(COL.roofs[Math.floor(h.id / 7) % COL.roofs.length]);
+      var big = Math.abs(area) / 2, sgn = area > 0 ? 1 : -1;
+      var bt = h.btype || "";
+      var isShed = bt === "garage" || bt === "garages" || bt === "shed" || bt === "carport" || bt === "outbuilding" || big < 48;
+      var isInd = bt === "industrial" || bt === "warehouse" || bt === "retail" || bt === "commercial" || bt === "supermarket" || big > 850;
+      var isApt = bt === "apartments" || bt === "office" || bt === "school" || bt === "hospital" || bt === "public";
+      var plinth = isShed ? 0.25 : 0.48, floors, H;
+      if (h.h) {
+        H = Math.max(3.0, h.h);
+        floors = Math.max(1, Math.min(9, Math.round((H - plinth) / 3.0)));
+      } else if (isShed) {
+        floors = 1; H = 2.85 + (h.id % 3) * 0.22;
+      } else if (isApt) {
+        floors = 3 + (h.id % 3); H = plinth + floors * 3.0;
+      } else if (isInd) {
+        floors = big > 650 ? 2 : 1 + (h.id % 2); H = plinth + floors * 3.4;
+      } else if (big < 240) {
+        floors = (h.id % 5 === 0) ? 1 : 2; H = plinth + floors * 2.85;
+      } else if (big < 620) {
+        floors = 3 + (h.id % 2); H = plinth + floors * 3.0;
+      } else {
+        floors = 2 + (h.id % 3); H = plinth + floors * 3.1;
+      }
+      var styleIdx = isInd ? indStyles[h.id % indStyles.length] : (h.id % 8);
+      var colIdx = styleIdx % 4, rowIdx = Math.floor(styleIdx / 4), pad = 0.008;
+      var uCell0 = colIdx * 0.25 + pad, uCell1 = (colIdx + 1) * 0.25 - pad;
+      var uBlank1 = uCell0 + 0.025;
+      var vCell0 = (1 - rowIdx) * 0.5 + pad, vCell1 = (2 - rowIdx) * 0.5 - pad;
+      var shade = 0.94 + ((h.id * 17) % 11) * 0.01;
+      var rc = (isInd || big >= 360) ? flatRoofCols[h.id % flatRoofCols.length] : new T.Color(COL.roofs[Math.floor(h.id / 7) % COL.roofs.length]);
+      var flH = (H - plinth) / floors;
       for (i = 0; i < n; i++) {
         var A0 = P[i], B0 = P[(i + 1) % n], dx = B0.x - A0.x, dy = B0.y - A0.y, l = Math.hypot(dx, dy) || 1;
         var nx = dy / l * sgn, nz = -dx / l * sgn;
-        pos.push(A0.x, 0, A0.y, B0.x, 0, B0.y, B0.x, H, B0.y, A0.x, 0, A0.y, B0.x, H, B0.y, A0.x, H, A0.y);
-        for (var k = 0; k < 6; k++) { nrm.push(nx, 0, nz); col.push(wc.r, wc.g, wc.b); }
+        // Concrete/stone foundation plinth.
+        pos.push(A0.x, 0, A0.y, B0.x, 0, B0.y, B0.x, plinth, B0.y, A0.x, 0, A0.y, B0.x, plinth, B0.y, A0.x, plinth, A0.y);
+        for (var kp = 0; kp < 6; kp++) { nrm.push(nx, 0, nz); col.push(plinthCol.r, plinthCol.g, plinthCol.b); }
+        // Facade walls split into realistic bays & floors; narrow walls or shed short walls stay blind (no squished windows).
+        var blind = l < 2.2 || (isShed && l < 3.4);
+        var bays = blind ? 1 : Math.max(1, Math.min(24, Math.round(l / (isInd ? 4.2 : 3.2))));
+        var u0 = uCell0, u1 = blind ? uBlank1 : uCell1;
+        for (var f = 0; f < floors; f++) {
+          var y0 = plinth + f * flH, y1 = y0 + flH;
+          var sh0 = shade * (f === 0 ? 0.90 : 0.97), sh1 = shade;
+          for (var bq = 0; bq < bays; bq++) {
+            var t0 = bq / bays, t1 = (bq + 1) / bays;
+            var x0 = A0.x + dx * t0, z0 = A0.y + dy * t0, x1 = A0.x + dx * t1, z1 = A0.y + dy * t1;
+            wPos.push(x0, y0, z0, x1, y0, z1, x1, y1, z1, x0, y0, z0, x1, y1, z1, x0, y1, z0);
+            wUv.push(u0, vCell0, u1, vCell0, u1, vCell1, u0, vCell0, u1, vCell1, u0, vCell1);
+            wCol.push(sh0, sh0, sh0, sh0, sh0, sh0, sh1, sh1, sh1, sh0, sh0, sh0, sh1, sh1, sh1, sh1, sh1, sh1);
+            for (var kw = 0; kw < 6; kw++) wNrm.push(nx, 0, nz);
+          }
+        }
       }
-      var big = Math.abs(area) / 2;
-      if (big < 350) {
-        // A villa: a pitched roof rising from every wall to a point above the middle.
+      if (big < 360 && !isInd) {
+        // Villa/house: a pitched roof rising from every wall to a point above the middle.
         var cx = 0, cz = 0;
         P.forEach(function (q) { cx += q.x; cz += q.y; }); cx /= n; cz /= n;
-        var top = H + Math.min(3.6, 0.32 * Math.sqrt(big));
+        var top = H + Math.min(isShed ? 1.1 : 3.4, (isShed ? 0.16 : 0.30) * Math.sqrt(big));
         for (i = 0; i < n; i++) {
           var a1 = P[i], b1 = P[(i + 1) % n];
           var ux = b1.x - a1.x, uz = b1.y - a1.y, vx = cx - a1.x, vy = top - H, vz = cz - a1.y;
@@ -471,31 +594,105 @@
         });
       }
     });
-    // Garden trees: a trunk and a rough crown, put into the same mesh.
+    // Swedish trees (gran, tall, björk, lövträd), merged into the tile mesh.
     var tr = api.treesNear(A, tx * TILE + TILE / 2, ty * TILE + TILE / 2, TILE / 2).filter(function (t) {
       return Math.floor(t.x / TILE) === tx && Math.floor(t.y / TILE) === ty;
     });
-    if (!treeParts) treeParts = { crown: new T.IcosahedronGeometry(1, 0).toNonIndexed(), trunk: new T.CylinderGeometry(0.15, 0.22, 1.6, 5).toNonIndexed(),
-      spruce: new T.ConeGeometry(1, 1, 6, 1, true).toNonIndexed() };
-    var greens = [0x3f6e30, 0x4d7a35, 0x5a8a3a, 0x46733a, 0x2f5a34], brown = new T.Color(0x6b4a2f);
+    if (!treeParts) treeParts = {
+      crown: new T.IcosahedronGeometry(1, 0).toNonIndexed(),
+      trunk: new T.CylinderGeometry(0.14, 0.22, 1.0, 5).toNonIndexed(),
+      spruce: new T.ConeGeometry(1, 1, 6, 1, true).toNonIndexed()
+    };
+    var greens = [0x3f6e30, 0x4d7a35, 0x5a8a3a, 0x46733a, 0x356235];
+    var brown = new T.Color(0x6b4a2f), pineBark = new T.Color(0x8a5434), birchBark = new T.Color(0xe6e3dc);
+    var spruceLo = new T.Color(0x254b2b), spruceHi = new T.Color(0x305d36), pineTop = new T.Color(0x366037);
+    var birchLo = new T.Color(0x649f4a), birchHi = new T.Color(0x78b458);
     tr.forEach(function (t) {
       if (t.hide) { hidden++; return; }
-      var gc = new T.Color(greens[t.id % greens.length]);
-      var parts = t.sp ? [[treeParts.spruce, t.r * 0.9, t.r * 4, t.r * 2 + 0.6, new T.Color(0x2c5532)]] : [[treeParts.trunk, 1, 1, 0.8, brown], [treeParts.crown, t.r * 0.85, t.r * 1.05, 1.4 + t.r * 0.8, gc]];
+      var kind = t.kind || (t.sp ? "spruce" : "leaf"), parts;
+      if (kind === "spruce") {
+        parts = [
+          [treeParts.trunk, 1.1, 1.6, 0.8, brown, 0, 0],
+          [treeParts.spruce, t.r * 0.92, t.r * 2.5, t.r * 1.25 + 1.1, spruceLo, 0, 0],
+          [treeParts.spruce, t.r * 0.66, t.r * 2.2, t.r * 2.6 + 1.1, spruceHi, 0, 0]
+        ];
+      } else if (kind === "pine") {
+        var ph = 2.6 + t.r * 1.4;
+        parts = [
+          [treeParts.trunk, 1.05, ph, ph / 2, pineBark, 0, 0],
+          [treeParts.crown, t.r * 0.95, t.r * 0.62, ph + t.r * 0.35, pineTop, 0, 0]
+        ];
+      } else if (kind === "birch") {
+        var bh = 2.1 + t.r * 0.6;
+        parts = [
+          [treeParts.trunk, 0.72, bh, bh / 2, birchBark, 0, 0],
+          [treeParts.crown, t.r * 0.78, t.r * 1.18, bh + t.r * 0.65, birchLo, 0, 0],
+          [treeParts.crown, t.r * 0.56, t.r * 0.85, bh + t.r * 1.2, birchHi, t.r * 0.25, -t.r * 0.15]
+        ];
+      } else {
+        var gc = new T.Color(greens[t.id % greens.length]);
+        parts = [
+          [treeParts.trunk, 1.0, 1.8, 0.9, brown, 0, 0],
+          [treeParts.crown, t.r * 0.88, t.r * 1.05, 1.5 + t.r * 0.85, gc, 0, 0],
+          [treeParts.crown, t.r * 0.55, t.r * 0.68, 1.7 + t.r * 1.25, gc, t.r * 0.35, t.r * 0.2]
+        ];
+      }
       parts.forEach(function (part) {
         var P2 = part[0].attributes.position.array, N2 = part[0].attributes.normal.array;
         for (var i = 0; i < P2.length; i += 3) {
-          pos.push(t.x + P2[i] * part[1], P2[i + 1] * part[2] + part[3], t.y + P2[i + 2] * part[1]);
+          pos.push(t.x + part[5] + P2[i] * part[1], P2[i + 1] * part[2] + part[3], t.y + part[6] + P2[i + 2] * part[1]);
           nrm.push(N2[i], N2[i + 1], N2[i + 2]); col.push(part[4].r, part[4].g, part[4].b);
         }
       });
     });
+    // Parked cars inside real parking lots, baked into the same tile mesh.
+    if (api.parkedNear) {
+      var pk = api.parkedNear(A, tx * TILE + TILE / 2, ty * TILE + TILE / 2, TILE / 2).filter(function (c) {
+        return Math.floor(c.x / TILE) === tx && Math.floor(c.y / TILE) === ty;
+      });
+      if (pk.length) {
+        if (!carParts) carParts = {
+          body: new T.BoxGeometry(1.78, 0.62, 4.15).toNonIndexed(),
+          cabin: new T.BoxGeometry(1.52, 0.50, 2.02).toNonIndexed(),
+          roof: new T.BoxGeometry(1.44, 0.08, 1.82).toNonIndexed(),
+          axle: new T.BoxGeometry(1.86, 0.34, 0.66).toNonIndexed()
+        };
+        var glassC = new T.Color(0x2a3542), wheelC = new T.Color(0x1e2024);
+        pk.forEach(function (c) {
+          var cc = new T.Color(c.color), ca = Math.cos(c.a), sa = Math.sin(c.a);
+          var cparts = [
+            [carParts.axle, 0, 0.22, -1.3, wheelC], [carParts.axle, 0, 0.22, 1.3, wheelC],
+            [carParts.body, 0, 0.56, 0, cc], [carParts.cabin, 0, 1.11, 0.22, glassC], [carParts.roof, 0, 1.39, 0.22, cc]
+          ];
+          cparts.forEach(function (cp) {
+            var P2 = cp[0].attributes.position.array, N2 = cp[0].attributes.normal.array;
+            for (var i = 0; i < P2.length; i += 3) {
+              var lx = P2[i] + cp[1], ly = P2[i + 1] + cp[2], lz = P2[i + 2] + cp[3];
+              pos.push(c.x + lx * ca - lz * sa, ly, c.y + lx * sa + lz * ca);
+              var nxl = N2[i], nzl = N2[i + 2];
+              nrm.push(nxl * ca - nzl * sa, N2[i + 1], nxl * sa + nzl * ca);
+              col.push(cp[4].r, cp[4].g, cp[4].b);
+            }
+          });
+        });
+      }
+    }
     if (!mapMat) mapMat = keep(new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }));
-    var g = new T.BufferGeometry();
-    g.setAttribute("position", new T.Float32BufferAttribute(pos, 3)); g.setAttribute("normal", new T.Float32BufferAttribute(nrm, 3));
-    g.setAttribute("color", new T.Float32BufferAttribute(col, 3));
-    var m = new T.Mesh(g, mapMat); scene.add(m);
-    return { mesh: m, hidden: hidden, hs: hs.concat(tr) };
+    var grp = new T.Group();
+    if (pos.length) {
+      var g = new T.BufferGeometry();
+      g.setAttribute("position", new T.Float32BufferAttribute(pos, 3)); g.setAttribute("normal", new T.Float32BufferAttribute(nrm, 3));
+      g.setAttribute("color", new T.Float32BufferAttribute(col, 3));
+      grp.add(new T.Mesh(g, mapMat));
+    }
+    if (wPos.length) {
+      var wg = new T.BufferGeometry();
+      wg.setAttribute("position", new T.Float32BufferAttribute(wPos, 3)); wg.setAttribute("normal", new T.Float32BufferAttribute(wNrm, 3));
+      wg.setAttribute("color", new T.Float32BufferAttribute(wCol, 3)); wg.setAttribute("uv", new T.Float32BufferAttribute(wUv, 2));
+      grp.add(new T.Mesh(wg, makeFacadeMat()));
+    }
+    scene.add(grp);
+    return { mesh: grp, hidden: hidden, hs: hs.concat(tr) };
   }
   function updateMap(api, G) {
     var A = api.mapArea(), p = G.p;
@@ -1185,7 +1382,7 @@
     grass.material = mat(snowy ? 0xe6ebee : 0x709c54);
     paintSky(snowy, night);
     if (rainy) { clouds.visible = false; forest.children[0].material.color.setHex(0x7f8a86); }
-    if (flakes) { scene.remove(flakes); flakes = null; }
+    if (flakes) { scene.remove(flakes); flakes.geometry.dispose(); flakes.material.dispose(); flakes = null; }
     if (snowy && w !== "ice" || rainy) {
       var n = rainy ? 2400 : 1600, pos = new Float32Array(n * 3);
       for (var i = 0; i < n; i++) { pos[i * 3] = (Math.random() - 0.5) * 60; pos[i * 3 + 1] = Math.random() * 14; pos[i * 3 + 2] = (Math.random() - 0.5) * 60; }

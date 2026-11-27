@@ -10,8 +10,8 @@
     grass: "#709c54", grassDark: "#5f8a46", walk: "#c6c2b8", curb: "#aaa69c", asph: "#4c5056", paint: "#f4f4ee",
     red: "#e03832", blue: "#286ee0", yellow: "#f8c628", silver: "#b0b4ba", grey: "#787c82", white: "#eceef0",
     green: "#2e9660", orange: "#ffa61e", glass: "#303a4a", tree: "#3f6e30", treeLight: "#4f8a3c",
-    houses: ["#b9876a", "#d8c9a8", "#9fb0bf", "#c9a0a0", "#e2dccb", "#a8b59a", "#8c97a6"],
-    roofs: ["#7d4a3a", "#5b5f66", "#8a5a44", "#4f5560"]
+    houses: ["#9c3b32", "#d9be78", "#e0dbd0", "#a85d46", "#8c9ea8", "#cbb99f", "#e6e3da", "#9aa893"],
+    roofs: ["#7a3f30", "#4b5058", "#8f4e37", "#3f454e", "#634036"]
   };
   var HW = 3.5;            // half width of a two-lane road; a lane is 3.5 m
   var RC = 6;              // corner radius at junctions
@@ -312,8 +312,8 @@
   }
   function hideMapHouses(A, pts) {
     pts.forEach(function (q) {
-      mapHousesNear(A, q.x, q.y, 8).forEach(function (h) { if (nearHouse(h, q, 4.4)) { h.hide = true; A.hideVer = (A.hideVer || 0) + 1; } });
-      mapTreesNear(A, q.x, q.y, 8).forEach(function (t) { if (Math.hypot(t.x - q.x, t.y - q.y) < t.r + 3.8) t.hide = true; });
+      mapHousesNear(A, q.x, q.y, 7).forEach(function (h) { if (nearHouse(h, q, 3.3)) { h.hide = true; A.hideVer = (A.hideVer || 0) + 1; } });
+      mapTreesNear(A, q.x, q.y, 7).forEach(function (t) { if (Math.hypot(t.x - q.x, t.y - q.y) < t.r + 3.0) t.hide = true; });
     });
   }
   // Street segments by 60 m square, for asking quickly whether a spot is on a street.
@@ -337,27 +337,35 @@
       return Math.hypot(s.a.x + dx * f - x, s.a.y + dy * f - y) < s.w + m;
     });
   }
+  function pickSpecies(r, forestBias) {
+    var v = r();
+    if (forestBias) return v < 0.48 ? "spruce" : v < 0.72 ? "pine" : v < 0.86 ? "birch" : "leaf";
+    return v < 0.14 ? "spruce" : v < 0.26 ? "pine" : v < 0.56 ? "birch" : "leaf";
+  }
   function cellTrees(A, k) {
     var T = A.trees || (A.trees = {});
     if (T[k]) return T[k];
     var out = T[k] = [];
     (A.grid[k] || []).forEach(function (h) {
-      var r = rng(h.id % 100000 + 7), n = r() < 0.15 ? 0 : r() < 0.35 ? 1 : r() < 0.6 ? 2 : r() < 0.85 ? 3 : 4, rad = 0;
+      var r = rng(h.id % 100000 + 7), rad = 0;
       h.pts.forEach(function (q) { rad = Math.max(rad, Math.hypot(q.x - h.cx, q.y - h.cy)); });
-      if (rad > 25) return;   // big buildings: no garden
+      if (rad > 48) return;
+      var n = rad > 25 ? (r() < 0.3 ? 1 : r() < 0.7 ? 2 : 3) : (r() < 0.1 ? 0 : r() < 0.3 ? 1 : r() < 0.55 ? 2 : r() < 0.82 ? 3 : 4);
       for (var i = 0; i < n; i++) {
-        var ang = r() * Math.PI * 2, d = rad + 2.5 + r() * 9, t = { x: h.cx + Math.cos(ang) * d, y: h.cy + Math.sin(ang) * d, r: 1.6 + r() * 1.6, id: h.id * 3 + i };
-        if (onStreet(A, t.x, t.y, t.r + 0.5)) continue;
-        if (mapHousesNear(A, t.x, t.y, 20, true).some(function (o) { return nearHouse(o, t, t.r * 0.7); })) continue;
+        var ang = r() * Math.PI * 2, d = rad + 2.5 + r() * 9, kind = pickSpecies(r, false);
+        var t = { x: h.cx + Math.cos(ang) * d, y: h.cy + Math.sin(ang) * d, r: 1.7 + r() * 1.6, kind: kind, sp: kind === "spruce", id: h.id * 3 + i };
+        if (onStreet(A, t.x, t.y, t.r + 0.4)) continue;
+        if (mapHousesNear(A, t.x, t.y, 20, true).some(function (o) { return nearHouse(o, t, t.r * 0.65); })) continue;
         out.push(t);
       }
     });
     forestTrees(A, k, out);
     // The map's own trees, where it has them (street trees, tree rows, single trees in yards).
     ((A.treeGrid || {})[k] || []).forEach(function (q) {
-      var r = rng(q.id + 11), t = { x: q.x, y: q.y, r: 1.8 + r() * 1.4, sp: r() < 0.2, id: 900000 + q.id };
-      if (onStreet(A, t.x, t.y, 0.3)) return;
-      if (mapHousesNear(A, t.x, t.y, 20, true).some(function (o) { return nearHouse(o, t, 0.5); })) return;
+      var r = rng(q.id + 11), kind = pickSpecies(r, false);
+      var t = { x: q.x, y: q.y, r: 1.9 + r() * 1.4, kind: kind, sp: kind === "spruce", id: 900000 + q.id };
+      if (onStreet(A, t.x, t.y, 0.25)) return;
+      if (mapHousesNear(A, t.x, t.y, 20, true).some(function (o) { return nearHouse(o, t, 0.4); })) return;
       out.push(t);
     });
     return out;
@@ -369,7 +377,7 @@
     return c;
   }
   function landsNear(A, x0, y0, x1, y1) { return (A.lands || []).filter(function (l) { return l.bb[2] > x0 && l.bb[0] < x1 && l.bb[3] > y0 && l.bb[1] < y1; }); }
-  var LAND = { ind: "#9ea28c", forest: "#55803f", scrub: "#6b9150", park: "#80b060", field: "#b3bd73", parking: "#6c7077", water: "#4f86b0", pitch: "#5da94a" };
+  var LAND = { ind: "#9a9e8b", forest: "#4e763a", scrub: "#64894b", park: "#79a85b", field: "#b6bd74", parking: "#646970", water: "#437ca8", pitch: "#58a346" };
   function drawLands(A, x, y, r) {
     var ls = landsNear(A, x - r, y - r, x + r, y + r);
     ["ind", "field", "park", "scrub", "forest", "parking", "water", "pitch"].forEach(function (k) {
@@ -378,32 +386,34 @@
         ctx.beginPath(); l.pts.forEach(function (q, i) { if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); }); ctx.closePath();
         ctx.fillStyle = LAND[k]; ctx.fill();
         if (k === "pitch") { ctx.strokeStyle = "rgba(255,255,255,0.8)"; ctx.lineWidth = 0.35; ctx.stroke(); }
+        if (k === "parking") { ctx.strokeStyle = "rgba(255,255,255,0.22)"; ctx.lineWidth = 0.3; ctx.stroke(); }
       });
     });
   }
   // Trees in forests, scrub and parks: on a loose grid inside the area, never on a street or in a house;
-  // and now and then one on plain grass.
+  // and scattered Swedish trees on verges, lawns and between blocks.
   function forestTrees(A, k, out) {
     var xy = k.split(",").map(Number), x0 = xy[0] * 60, y0 = xy[1] * 60;
     var all = landsNear(A, x0, y0, x0 + 60, y0 + 60), ls = all.filter(function (l) { return l.k === "forest" || l.k === "scrub" || l.k === "park"; });
     var r = rng(xy[0] * 7919 + xy[1] * 104729 + 3);
-    // Grass the map says nothing about (verges, yards, between blocks): now and then a tree, well off the streets.
-    for (var sx = 0; sx < 60; sx += 20) for (var sy = 0; sy < 60; sy += 20) {
-      if (r() > 0.22) continue;
-      var st = { x: x0 + sx + r() * 18, y: y0 + sy + r() * 18, r: 1.7 + r() * 1.5, sp: r() < 0.3, id: Math.floor(r() * 1e6) };
-      if (all.some(function (q) { return inPoly(q.pts, st.x, st.y); }) || onStreet(A, st.x, st.y, st.r + 3)) continue;
-      if (mapHousesNear(A, st.x, st.y, 20, true).some(function (o) { return nearHouse(o, st, st.r + 1); })) continue;
+    // Grass the map says nothing about (verges, yards, between blocks): trees well off the streets.
+    for (var sx = 0; sx < 60; sx += 15) for (var sy = 0; sy < 60; sy += 15) {
+      if (r() > 0.34) continue;
+      var skind = pickSpecies(r, false);
+      var st = { x: x0 + sx + r() * 14, y: y0 + sy + r() * 14, r: 1.7 + r() * 1.6, kind: skind, sp: skind === "spruce", id: Math.floor(r() * 1e6) };
+      if (all.some(function (q) { return inPoly(q.pts, st.x, st.y); }) || onStreet(A, st.x, st.y, st.r + 2.4)) continue;
+      if (mapHousesNear(A, st.x, st.y, 20, true).some(function (o) { return nearHouse(o, st, st.r + 0.8); })) continue;
       out.push(st);
     }
     if (!ls.length) return;
-    for (var gx = 0; gx < 60; gx += 10) for (var gy = 0; gy < 60; gy += 10) {
-      var t = { x: x0 + gx + r() * 8, y: y0 + gy + r() * 8, r: 1.8 + r() * 1.6, sp: r() < 0.6, id: Math.floor(r() * 1e6) };
-      // Forest, scrub, and the odd tree in a park (a park or lawn is mostly open grass).
-      var l = ls.find(function (q) { return inPoly(q.pts, t.x, t.y) && q.k !== "park"; }) || ls.find(function (q) { return inPoly(q.pts, t.x, t.y); });
-      if (!l || (l.k === "scrub" && r() < 0.5) || (l.k === "park" && r() < 0.88)) continue;
-      if (l.k === "park") t.sp = r() < 0.25;
-      if (onStreet(A, t.x, t.y, t.r)) continue;
-      if (mapHousesNear(A, t.x, t.y, 20, true).some(function (o) { return nearHouse(o, t, t.r * 0.6); })) continue;
+    for (var gx = 0; gx < 60; gx += 9) for (var gy = 0; gy < 60; gy += 9) {
+      var tx = x0 + gx + r() * 8, ty = y0 + gy + r() * 8;
+      var l = ls.find(function (q) { return inPoly(q.pts, tx, ty) && q.k !== "park"; }) || ls.find(function (q) { return inPoly(q.pts, tx, ty); });
+      if (!l || (l.k === "scrub" && r() < 0.45) || (l.k === "park" && r() < 0.7)) continue;
+      var tkind = pickSpecies(r, l.k === "forest");
+      var t = { x: tx, y: ty, r: 1.8 + r() * 1.7, kind: tkind, sp: tkind === "spruce", id: Math.floor(r() * 1e6) };
+      if (onStreet(A, t.x, t.y, t.r * 0.8)) continue;
+      if (mapHousesNear(A, t.x, t.y, 20, true).some(function (o) { return nearHouse(o, t, t.r * 0.55); })) continue;
       out.push(t);
     }
   }
@@ -413,10 +423,68 @@
       for (var gy = Math.floor((y - r) / 60); gy <= Math.floor((y + r) / 60); gy++) cellTrees(A, gx + "," + gy).forEach(function (t) { out.push(t); });
     return out;
   }
+  // Parked cars placed neatly inside real parking lots so car parks look alive in 2D and 3D.
+  var PARK_COLS = ["#d8dce2", "#3a404a", "#2b5c9e", "#9e3333", "#6d747e", "#2d6a4f", "#c99b3b", "#1f2328"];
+  function cellParked(A, k) {
+    var P = A.parked || (A.parked = {});
+    if (P[k]) return P[k];
+    var out = P[k] = [];
+    var xy = k.split(",").map(Number), x0 = xy[0] * 60, y0 = xy[1] * 60;
+    var lots = landsNear(A, x0, y0, x0 + 60, y0 + 60).filter(function (l) { return l.k === "parking"; });
+    if (!lots.length) return out;
+    var r = rng(xy[0] * 3571 + xy[1] * 104729 + 19);
+    lots.forEach(function (lot) {
+      var bestL = 0, ang = 0;
+      for (var i = 1; i < lot.pts.length; i++) {
+        var dx = lot.pts[i].x - lot.pts[i - 1].x, dy = lot.pts[i].y - lot.pts[i - 1].y, l = Math.hypot(dx, dy);
+        if (l > bestL) { bestL = l; ang = headingOf(dx, dy); }
+      }
+      var ca = Math.cos(ang), sa = Math.sin(ang);
+      for (var gx = x0 + 4; gx < x0 + 60; gx += 7.5) for (var gy = y0 + 4; gy < y0 + 60; gy += 7.5) {
+        if (r() > 0.42) continue;
+        var px = gx + (r() - 0.5) * 1.4, py = gy + (r() - 0.5) * 1.4;
+        if (!inPoly(lot.pts, px, py)) continue;
+        if (!inPoly(lot.pts, px + sa * 2.2, py - ca * 2.2) || !inPoly(lot.pts, px - sa * 2.2, py + ca * 2.2)) continue;
+        if (onStreet(A, px, py, 2.5)) continue;
+        if (mapHousesNear(A, px, py, 16, true).some(function (o) { return nearHouse(o, { x: px, y: py }, 2.6); })) continue;
+        out.push({ x: px, y: py, a: ang + (r() < 0.5 ? 0 : Math.PI), color: PARK_COLS[Math.floor(r() * PARK_COLS.length)], id: Math.floor(r() * 1e6) });
+      }
+    });
+    return out;
+  }
+  function mapParkedNear(A, x, y, r) {
+    var out = [];
+    for (var gx = Math.floor((x - r) / 60); gx <= Math.floor((x + r) / 60); gx++)
+      for (var gy = Math.floor((y - r) / 60); gy <= Math.floor((y + r) / 60); gy++) cellParked(A, gx + "," + gy).forEach(function (c) { out.push(c); });
+    return out;
+  }
   function drawMap(x, y, r, all, part) {
     var A = mapArea();
     if (!A) return;
-    if (!part || part === "ground") drawLands(A, x, y, r);
+    if (!part || part === "ground") {
+      drawLands(A, x, y, r);
+      if (A.paths && A.paths.length) {
+        ctx.lineCap = "round"; ctx.lineJoin = "round";
+        A.paths.forEach(function (p) {
+          if (p.bb[2] < x - r || p.bb[0] > x + r || p.bb[3] < y - r || p.bb[1] > y + r) return;
+          ctx.strokeStyle = p.k === "cycleway" ? "#7a5b54" : "#b8b3a6";
+          ctx.lineWidth = p.k === "cycleway" ? 2.4 : 1.7;
+          ctx.beginPath(); p.pts.forEach(function (q, i) { if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); }); ctx.stroke();
+        });
+      }
+      if (A.rails && A.rails.length) {
+        ctx.lineCap = "butt"; ctx.lineJoin = "round";
+        A.rails.forEach(function (rl) {
+          if (rl.bb[2] < x - r || rl.bb[0] > x + r || rl.bb[3] < y - r || rl.bb[1] > y + r) return;
+          ctx.strokeStyle = "#8a8074"; ctx.lineWidth = 4.2;
+          ctx.beginPath(); rl.pts.forEach(function (q, i) { if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); }); ctx.stroke();
+          ctx.strokeStyle = "#3c3f44"; ctx.lineWidth = 1.6;
+          ctx.beginPath(); rl.pts.forEach(function (q, i) { if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); }); ctx.stroke();
+          ctx.strokeStyle = "#8a8074"; ctx.lineWidth = 1.0;
+          ctx.beginPath(); rl.pts.forEach(function (q, i) { if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); }); ctx.stroke();
+        });
+      }
+    }
     var es = part === "things" ? [] : mapEdgesNear(A, x, y, r, all);
     ctx.lineCap = "round"; ctx.lineJoin = "round";
     [[COL.walk, 1], [COL.asph, 0]].forEach(function (pass) {
@@ -430,6 +498,15 @@
     });
     ctx.lineCap = "butt"; ctx.lineJoin = "miter";
     if (part && part !== "things") return;
+    if (!store.view3d || all) {
+      mapParkedNear(A, x, y, r).forEach(function (c) {
+        ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.a);
+        ctx.fillStyle = "rgba(0,0,0,0.22)"; ctx.fillRect(-0.82, -2.05, 1.85, 4.3);
+        ctx.fillStyle = c.color; rr(-0.9, -2.1, 1.8, 4.2, 0.45); ctx.fill();
+        ctx.fillStyle = COL.glass; ctx.fillRect(-0.7, -0.95, 1.4, 1.6);
+        ctx.restore();
+      });
+    }
     var path = function (h, dx, dy, k) {
       ctx.beginPath();
       h.pts.forEach(function (q, i) { var px = h.cx + (q.x - h.cx) * k + dx, py = h.cy + (q.y - h.cy) * k + dy; if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); });
@@ -444,7 +521,9 @@
     });
     mapTreesNear(A, x, y, r).forEach(function (t) {
       if (t.hide && !all) return;
-      disc("rgba(0,0,0,0.18)", t.x + 0.5, t.y + 0.7, t.r); disc(t.sp ? "#2f5a34" : COL.tree, t.x, t.y, t.r); disc(t.sp ? "#3d6e40" : COL.treeLight, t.x - t.r * 0.25, t.y - t.r * 0.25, t.r * 0.55);
+      var c1 = t.kind === "spruce" ? "#294f2e" : t.kind === "pine" ? "#355e36" : t.kind === "birch" ? "#548a42" : COL.tree;
+      var c2 = t.kind === "spruce" ? "#38683b" : t.kind === "pine" ? "#457544" : t.kind === "birch" ? "#72ad58" : COL.treeLight;
+      disc("rgba(0,0,0,0.18)", t.x + 0.5, t.y + 0.7, t.r); disc(c1, t.x, t.y, t.r); disc(c2, t.x - t.r * 0.25, t.y - t.r * 0.25, t.r * 0.55);
     });
   }
   // Houses from the map, and trees where there is room.
@@ -680,11 +759,15 @@
     COL.walk = snow ? "#dfe3e6" : BASE_COL.walk; COL.treeLight = snow ? "#f2f5f7" : BASE_COL.treeLight;
     COL.tree = snow ? "#3b5a40" : BASE_COL.tree; COL.asph = snow ? "#5d6268" : BASE_COL.asph;
   }
+  function applyCalm() { document.body.classList.toggle("calm", !!store.calm); }
+  applyCalm();
+
   function startLesson(idx) {
     var L = LESSONS[idx];
     setWeather(L.weather);
+    applyCalm();
     G = {
-      idx: idx, lesson: L, t: 0, npcs: [], faults: [], faultKeys: {}, msg: [], cur: null, curT: 0, over: false, paused: false,
+      idx: idx, lesson: L, t: 0, npcs: [], faults: [], faultKeys: {}, msg: [], cur: null, curT: 0, lastSay: "", over: false, paused: false,
       p: { s: L.start ? L.start.s : 4, v: L.start ? L.start.v / KMH : 0, d: L.start ? L.start.d : 0, td: L.start ? L.start.d : 0,
            blink: 0, blinkS: -1e9, laneT: 0, a: 0, x: 0, y: 0, stillT: 0, overT: 0, leftT: 0, closeT: 0, hl: CAR.hl, hw: CAR.hw },
       cam: { x: 0, y: 0, a: 0, sc: 12 }, crashed: false, finishT: -1, factShown: {}, factNext: null, factT: 0, lastFact: -99
@@ -692,6 +775,8 @@
     G.grip = L.grip || (L.weather === "snow" ? 0.45 : L.weather === "rain" ? 0.7 : 1);
     G.manual = !!L.manual || store.steer !== "auto";
     document.getElementById("pad").classList.toggle("auto", !G.manual);
+    document.getElementById("bl").setAttribute("aria-label", G.manual ? "Styr vänster" : "Blinka vänster");
+    document.getElementById("br").setAttribute("aria-label", G.manual ? "Styr höger" : "Blinka höger");
     G.p.steer = 0;
     G.course = new Course(L.make ? L.make() : L.steps, G);
     G.course.build();
@@ -700,19 +785,24 @@
     var pose = G.course.poseAt(G.p.s);
     G.cam.x = pose.x; G.cam.y = pose.y; G.cam.a = pose.a;
     G.p.a = pose.a; G.p.x = pose.x + Math.cos(pose.a) * G.p.d; G.p.y = pose.y + Math.sin(pose.a) * G.p.d;
-    if (G.manual) say(touchUI ? "Du styr själv med pilknapparna. Blinka med de små knapparna ovanför dem." :
-      "Du styr själv med vänster- och högerpil. Blinka med Q och E.");
+    if (G.manual && !store.manualTipShown) {
+      store.manualTipShown = true; saveStore();
+      say(store.steer === "tilt" ? "Vrid mobilen som en ratt för att styra. Blinka med de små knapparna." :
+        touchUI ? "Du styr själv med pilknapparna. Blinka med de små knapparna ovanför dem." :
+        "Du styr själv med vänster- och högerpil (eller A och D). Blinka med Q och E.");
+    }
     document.querySelector("#say .who").textContent = L.exam ? "INSPEKTÖREN" : "LÄRAREN";
     document.querySelector("#say .face").textContent = L.exam ? "📋" : "🧑‍🏫";
     document.getElementById("hb").hidden = L.weather !== "night";
     G.rec = []; G.recT = 0; G.p.high = false; G.p.gear = "D"; G.aquaT = 0;
     document.getElementById("rv").hidden = !L.reverse;
     document.getElementById("osm").hidden = !L.real;
-    G.gps = L.real ? realDest : null; G.gpsKey = null;
+    G.gps = L.real ? realDest : null; G.gpsKey = null; G.nhKey = null;
     document.getElementById("mini").hidden = !L.real; miniSize();
     gameEl.classList.toggle("withMini", !!L.real);
     if (L.real && realArea && realArea.grid) { Object.keys(realArea.grid).forEach(function (k) { realArea.grid[k].forEach(function (h) { h.hide = false; }); }); realArea.hideVer = 0; }
     document.getElementById("gps").hidden = !G.gps;
+    document.getElementById("navHint").hidden = true;
     document.getElementById("street").hidden = true;
     show("game");
     ensureAudio();
@@ -723,6 +813,7 @@
   var sayEl = document.getElementById("say"), sayText = document.getElementById("sayText");
   function say(text, tone, urgent) {
     if (!G) return;
+    if (!tone) G.lastSay = text;
     if (urgent) { G.msg.length = 0; G.cur = null; if (window.speechSynthesis) speechSynthesis.cancel(); }
     // A warning goes first, so it is heard while it still helps.
     // The message it cuts off is said again right after, so no instruction is lost.
@@ -732,13 +823,24 @@
     }
     else G.msg.push({ text: text, tone: tone || "" });
   }
+  function repeatSay() {
+    if (!G) return;
+    var text = G.lastSay || (G.cur && G.cur.text) || sayText.textContent;
+    if (!text) return;
+    sayText.textContent = text;
+    sayEl.className = ""; void sayEl.offsetWidth; if (!store.calm) sayEl.classList.add("pop");
+    if (window.speechSynthesis) speechSynthesis.cancel();
+    speak(text);
+  }
+  document.getElementById("sayRepeat").addEventListener("pointerdown", function (e) { e.preventDefault(); e.stopPropagation(); repeatSay(); });
   function updateSay(dt) {
     G.curT -= dt;
     if ((!G.cur || G.curT <= 0) && G.msg.length) {
       G.cur = G.msg.shift();
       G.curT = Math.max(3.2, G.cur.text.length * 0.065);
+      if (!G.cur.tone) G.lastSay = G.cur.text;
       sayText.textContent = G.cur.text;
-      sayEl.className = G.cur.tone; void sayEl.offsetWidth; sayEl.classList.add("pop");
+      sayEl.className = G.cur.tone; void sayEl.offsetWidth; if (!store.calm) sayEl.classList.add("pop");
       speak(G.cur.text);
     }
   }
@@ -812,7 +914,7 @@
   }
   function updateFacts(dt) {
     if (G.factT > 0) { G.factT -= dt; if (G.factT <= 0) hideFact(); }
-    if (store.facts === false || G.lesson.exam || G.lesson.manual) return;
+    if (store.calm || store.facts === false || G.lesson.exam || G.lesson.manual) return;
     var p = G.p, c = G.course;
     // What fits right now: a sign just ahead, then the situation, then something general.
     c.signs.forEach(function (sg) { if (sg.code && FACTS[sg.code] && sg.s - p.s < 45 && sg.s - p.s > 0) wantFact(FACTS[sg.code]); });
@@ -849,8 +951,9 @@
   if (window.speechSynthesis) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
   function speak(text) {
     if (!store.voice || !window.speechSynthesis) return;
+    if (window.ROST) { window.ROST.speak(text, { cancel: false }); return; }
     var u = new SpeechSynthesisUtterance(text.replace(/km\/h/g, "kilometer i timmen"));
-    u.lang = "sv-SE"; if (svVoice) u.voice = svVoice; u.rate = 1.05;
+    u.lang = "sv-SE"; if (svVoice) u.voice = svVoice; u.rate = 0.98;
     speechSynthesis.speak(u);
   }
 
@@ -865,6 +968,8 @@
     red: "Rött ljus betyder stopp. Gult betyder stopp om du kan stanna utan fara.",
     ped: "Förare ska lämna företräde åt gående som är på väg ut på eller redan går på ett obevakat övergångsställe.",
     blink: "Visa i god tid vart du ska, så att andra hinner se det.",
+    lane: "Ge tecken med blinkers i god tid innan du byter körfält eller svänger ut för att köra om.",
+    turnLane: "Pilarna i körfältet visar vart du får köra. Välj rätt körfält i god tid före korsningen.",
     turn: "Sakta in före svängen. Ungefär 20 km/h räcker i en vanlig korsning.",
     route: "Lyssna på läraren och blinka åt det håll ni ska.",
     solid: "Heldragen mittlinje (spärrlinje) får inte korsas.",
@@ -873,7 +978,17 @@
     merge: "På accelerationsfältet ska du få upp farten så att du kan glida in i en lucka i samma fart som trafiken.",
     accel: "Kör in på motorvägen innan accelerationsfältet tar slut. Gasa och leta lucka i god tid.",
     exit: "Byt till högra körfältet i god tid före avfarten och blinka in i avfartens körfält.",
+    bike: "När du kör om en cyklist ska du hålla ett ordentligt avstånd i sidled och bara köra om när det är fritt.",
     bikex: "Vid en cykelöverfart, den blå skylten med en cykel, ska du ge cyklister som är på väg ut på eller redan är på överfarten tillfälle att passera.",
+    bump: "Sakta in i god tid före farthinder så att bilen rullar lugnt och säkert över guppet.",
+    overtake: "Omkörningsförbud gäller från förbudsskylten fram till märket som visar att förbudet slutar.",
+    works: "Vid vägarbete där ditt körfält är avstängt ska du släppa fram mötande trafik först.",
+    park: "Följ parkerings- och stoppförbudsskyltar och placera bilen prydligt inom parkeringsfickan.",
+    police: "Polisens tecken gäller före trafiksignaler, vägmärken och trafikregler. Stanna direkt när polisen höjer armen.",
+    camera: "Skylten för trafiksäkerhetskamera varnar i förväg — håll alltid gällande hastighetsgräns.",
+    accident: "Sakta in i god tid vid olyckor. Står hindret i ditt körfält ska du lämna företräde åt mötande trafik.",
+    verge: "Sakta in och håll gott avstånd i sidled när du passerar ett fordon som stannat på vägrenen.",
+    sign: "Följ förbuds- och påbudsmärken: röd rund skylt förbjuder och blå rund skylt visar vad du måste göra.",
     tram: "Spårvagnen har nästan alltid företräde. Släpp fram den innan du kör över spåret.",
     aqua: "Kör saktare när det står vatten på vägen. Vid vattenplaning: släpp gasen, håll ratten rakt och bromsa inte hårt.",
     rail: "När ljusen blinkar eller bommarna rör sig ska du stanna. Ett tåg kan inte väja eller stanna snabbt.",
@@ -898,12 +1013,14 @@
   var flashEl = document.getElementById("flash");
   // A red edge for a fault, a soft green one for praise.
   function flash(kind) {
+    if (store.calm) return;
     flashEl.classList.remove("on", "good"); void flashEl.offsetWidth; flashEl.classList.add(kind);
     setTimeout(function () { flashEl.classList.remove(kind); }, kind === "good" ? 220 : 160);
   }
-  // A short jolt of the view at a fault (switched off by the system's "reduce motion").
+  // A short jolt of the view at a fault (switched off by the system's "reduce motion" or calm mode).
   var gameEl = document.getElementById("game");
   function shake(size) {
+    if (store.calm) return;
     gameEl.classList.remove("shake-small", "shake-big"); void gameEl.offsetWidth; gameEl.classList.add("shake-" + size);
   }
 
@@ -916,7 +1033,12 @@
     tick(0.5);
   }
   document.addEventListener("keydown", function (e) {
-    if (!G || document.getElementById("game").hidden) return;
+    var tag = e.target && e.target.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if (e.key === "Backspace" && G && G.crashed && !G.lesson.exam && (!document.getElementById("result").hidden || !document.getElementById("game").hidden)) {
+      e.preventDefault(); rewind5s(); return;
+    }
+    if (!G || document.getElementById("game").hidden || !document.getElementById("paused").hidden || !document.getElementById("result").hidden) return;
     var k = e.key;
     if (k === "ArrowUp" || k === "w" || k === "W") keys.gas = true;
     else if (k === "ArrowDown" || k === "s" || k === "S" || k === " ") keys.brake = true;
@@ -924,6 +1046,7 @@
     else if (k === "ArrowRight" || k === "d" || k === "D") { if (G.manual) keys.right = true; else if (!e.repeat) setBlink(1); }
     else if ((k === "h" || k === "H") && !e.repeat) toggleHigh();
     else if ((k === "r" || k === "R") && !e.repeat) toggleGear();
+    else if ((k === "i" || k === "I") && !e.repeat) repeatSay();
     else if ((k === "q" || k === "Q") && !e.repeat) setBlink(-1);
     else if ((k === "e" || k === "E") && !e.repeat) setBlink(1);
     else if (k === "Escape" || k === "p" || k === "P") pause();
@@ -968,11 +1091,16 @@
   // ---------- sound ----------
   var AC = null, sirenOsc = null, sirenGain = null;
   function ensureAudio() {
-    if (AC || !store.sound) return;
-    try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { AC = null; }
+    if (!store.sound) return;
+    try {
+      if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)();
+      if (AC.state === "suspended") AC.resume();
+    } catch (e) { AC = null; }
   }
   function beep(freq, len, vol) {
-    if (!AC || !store.sound) return;
+    if (!store.sound) return;
+    ensureAudio();
+    if (!AC) return;
     var o = AC.createOscillator(), g = AC.createGain();
     o.frequency.value = freq; o.type = "square";
     g.gain.setValueAtTime(vol || 0.05, AC.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, AC.currentTime + len);
@@ -1119,6 +1247,7 @@
     ctx.fillStyle = COL.grass; ctx.fillRect(0, 0, W, H);
     ctx.save();
     ctx.translate(W / 2, H * 0.6); ctx.rotate(-G.cam.a); ctx.scale(G.cam.sc, G.cam.sc); ctx.translate(-G.cam.x, -G.cam.y);
+    mapView = { x: G.cam.x, y: G.cam.y, r: Math.hypot(W, H) / G.cam.sc };
     drawPieces();
     fr.n.forEach(function (n) {
       var pose = { x: n.x, y: n.y, a: n.a };
@@ -1447,7 +1576,8 @@
         G.npcs.push(car);
       });
       (st.parked || []).forEach(function (s) {
-        G.npcs.push(new PathCar({ s: pc.s0 + s + (Math.random() * 2 - 1) * 4, d: 3.0, v: 0, kind: "car", parked: true }));
+        var jitter = st.pocket ? 0 : (Math.random() * 2 - 1) * 1.5;
+        G.npcs.push(new PathCar({ s: pc.s0 + s + jitter, d: 3.0, v: 0, kind: "car", parked: true }));
       });
     }
     (st.oncoming || []).forEach(function (o, i) {
@@ -2880,17 +3010,43 @@
     if (miniCredit.textContent !== cr) miniCredit.textContent = cr;
   }
   var miniCredit = document.getElementById("miniCredit");
+  var navHintEl = document.getElementById("navHint"), nhArr = document.getElementById("nhArr"), nhMain = document.getElementById("nhMain"), nhRule = document.getElementById("nhRule");
+  var CTRL_LABEL = { hoger: "Högerregeln", stopp: "Stopplikt", vaj: "Väjningsplikt", huvud: "Huvudled", ljus: "Trafikljus", utfart: "Utfart · väjningsplikt" };
+  function drawNavHint() {
+    if (!G || G.gps || G.lesson.exam) { navHintEl.hidden = true; return; }
+    var pend = G.course.pending;
+    if (!pend || pend.s0 - G.p.s > 160) { navHintEl.hidden = true; G.nhKey = null; return; }
+    var arr, main, rule;
+    if (pend.kind === "round") {
+      if (pend.st.turn) { arr = "↺"; main = "Vändplan"; rule = "Kör runt och tillbaka"; }
+      else { arr = "⟳" + pend.want; main = "Avfart " + pend.want; rule = "Cirkulationsplats"; }
+    } else if (pend.kind === "junction") {
+      arr = ARROW[pend.want] || "↑";
+      main = pend.want === 0 ? "Rakt fram" : pend.want === 1 ? "Sväng höger" : "Sväng vänster";
+      rule = CTRL_LABEL[pend.st.utfart ? "utfart" : pend.ctrl] || "";
+    } else { navHintEl.hidden = true; return; }
+    var key = arr + "|" + main + "|" + rule;
+    if (key !== G.nhKey) {
+      G.nhKey = key;
+      nhArr.textContent = arr;
+      nhArr.style.fontSize = pend.kind === "round" && !pend.st.turn ? "17px" : "";
+      nhMain.textContent = main;
+      nhRule.textContent = rule;
+    }
+    navHintEl.hidden = false;
+  }
   function drawHud(pc) {
     pc = pc || curPiece();
     drawMini();
     drawGps(pc);
+    drawNavHint();
     var kmh = Math.round(Math.abs(G.p.v) * KMH);
     hud.speed.textContent = kmh;
     var lim = G.limit || pc.limit;
     hud.speed.className = kmh > lim + 5 ? "over" : kmh > lim ? "warn" : "";
     if (G.limitShown !== lim) {
       // A new limit: the sign pops so it is noticed (not at the very start of a lesson).
-      if (G.limitShown !== undefined) { hud.limit.classList.remove("new"); void hud.limit.offsetWidth; hud.limit.classList.add("new"); }
+      if (G.limitShown !== undefined && !store.calm) { hud.limit.classList.remove("new"); void hud.limit.offsetWidth; hud.limit.classList.add("new"); }
       G.limitShown = lim; hud.limit.textContent = lim;
     }
     // On real roads: the street we are on (kept through a junction until the next street starts).
@@ -2945,6 +3101,43 @@
     if (id === "game") resize();
   }
   function pause() { if (!G || G.over) return; G.paused = true; document.getElementById("endRun").hidden = !G.lesson.endless; keys.gas = keys.brake = keys.left = keys.right = false; if (window.speechSynthesis) speechSynthesis.cancel(); siren(0); show("paused"); }
+  function rewind5s() {
+    if (!G || !G.crashed || G.lesson.exam) return;
+    clearTimeout(G.resultTimer);
+    var p = G.p, course = G.course, targetT = G.t - 5, fr = null;
+    for (var i = G.rec.length - 1; i >= 0; i--) { if (G.rec[i].t <= targetT) { fr = G.rec[i]; break; } }
+    if (!fr && G.rec.length) fr = G.rec[0];
+    var pc = curPiece(), pend = course.pending, s;
+    if ((pc.kind === "junction" || pc.kind === "round") || (pend && pend.entered)) {
+      var targetPc = (pc.kind === "junction" || pc.kind === "round") ? pc : pend;
+      s = Math.max(4, targetPc.s0 - 16);
+      targetPc.entered = false; targetPc.stopped = false; targetPc.spawned = false; targetPc.maxV = 0;
+      if (targetPc.npcs && targetPc.npcs.length) {
+        G.npcs = G.npcs.filter(function (n) { return targetPc.npcs.indexOf(n) < 0; });
+        targetPc.npcs = [];
+      }
+    } else {
+      s = Math.max(pc.s0 + 2, fr ? fr.p.s : p.s - 25);
+    }
+    var pose = course.poseAt(s);
+    p.s = s; p.d = 0; p.td = 0; p.v = 0; p.steer = 0; p.gear = "D"; p.blink = 0;
+    p.stillT = 0; p.overT = 0; p.closeT = 0; p.leftT = 0; G.lane = null; G.prevS = s;
+    p.x = pose.x; p.y = pose.y; p.a = pose.a;
+    G.cam.x = pose.x; G.cam.y = pose.y; G.cam.a = pose.a;
+    // Remove crash fault and clear moving NPCs right next to the restored position.
+    if (G.faults.length && G.faults[G.faults.length - 1].kind === "crash") G.faults.pop();
+    G.npcs = G.npcs.filter(function (n) {
+      if (n.parked || n.kind === "officer" || n.kind === "bus") return true;
+      var q = n.mode === "train" ? n.poly.at(n.t) : npcPose(n);
+      return Math.hypot(q.x - p.x, q.y - p.y) > 25;
+    });
+    G.crashed = false; G.over = false; G.finishT = -1; G.paused = false; G.aquaT = 0;
+    keys.gas = keys.brake = keys.left = keys.right = false;
+    show("game");
+    lastFrame = performance.now();
+    say("Vi backade 5 sekunder. Ta ett andetag och testa igen!", "", true);
+  }
+  document.getElementById("rewindBtn").addEventListener("click", rewind5s);
   function finish() {
     G.over = true; siren(0);
     if (sirenGain) sirenGain.gain.value = 0;
@@ -2994,8 +3187,9 @@
       }
       list.appendChild(d);
     });
+    document.getElementById("rewindBtn").hidden = !(G.crashed && !G.lesson.exam);
     document.getElementById("next").hidden = endless || !(ok && G.idx < LESSONS.length - 1);
-    setTimeout(function () { show("result"); }, 300);
+    G.resultTimer = setTimeout(function () { if (G && G.over) show("result"); }, 300);
   }
   function dayKey(off) { var dt = new Date(Date.now() + off * 864e5); return dt.getFullYear() + "-" + (dt.getMonth() + 1) + "-" + dt.getDate(); }
   function dayNumber() { var dt = new Date(); return dt.getFullYear() * 400 + dt.getMonth() * 32 + dt.getDate(); }
@@ -3019,15 +3213,18 @@
     speed: [/hastighet|hastighetsbegränsning/], camera: [/hastighet|kamera/], yield: [/väjningsplikt|företräde/], stop: [/stopp/], red: [/rött|gult|trafiksignal|ljus/],
     ped: [/övergångsställe|gående/], blink: [/blink/], turn: [/sväng/], route: [/sväng|blink/], solid: [/heldragen|spärrlinje/],
     keepRight: [/körfält/], close: [/avstånd|sekund/], merge: [/accelerationsfält|påfart|motorväg/], accel: [/accelerationsfält|påfart/],
-    exit: [/avfart|motorväg/], rail: [/järnväg|bom|tåg/], amb: [/utryckning/], bus: [/buss/], bike: [/cykl/], bump: [/farthinder/],
-    lane: [/körfält|blink/], park: [/parker|stanna/], sign: [/vägmärke|påbud|förbud|infart/], overtake: [/omkör/], works: [/vägarbete|möt/],
-    turnLane: [/körfält|körriktningspil/], reverse: [/backa|backning/], shoulder: [/döda vinkel|skuldertitt|backspegel|körfält/], horse: [/rid|häst/],
+    exit: [/avfart|motorväg/], rail: [/järnväg|bom|tåg/], amb: [/utryck|ambulans|blåljus|siren|fri väg/], bus: [/buss/], bike: [/cykl/],
+    bikex: [/cykelöverfart|cykelpassage|cyklist/], tram: [/spårvagn|spårväg/], aqua: [/vattenplan|regn|våt|vatten/],
+    bump: [/farthinder|gupp|30 km|skola|bostads|gångfart/], lane: [/körfält|blink/], park: [/parker|stanna/],
+    sign: [/vägmärke|påbud|förbud|infart/], overtake: [/omkör/], works: [/vägarbete|möt/],
+    turnLane: [/körfält|körriktningspil/], reverse: [/backa|backning|vända/], shoulder: [/döda vinkel|skuldertitt|backspegel|körfält/], horse: [/rid|häst/],
     police: [/polis/], accident: [/olycka|varningstriangel/], verge: [/vägren|varningstriangel/], glare: [/helljus|halvljus|bländ/]
   };
   function questionFor(kind, used) {
     var Q = window.KORKORT && window.KORKORT.questions, rx = QTOPIC[kind];
     if (!Q || !rx) return null;
     var hits = Q.filter(function (q) { return !q[4] && used.indexOf(q[1]) < 0 && rx.some(function (r) { return r.test(q[1].toLowerCase()); }); });
+    if (!hits.length) hits = Q.filter(function (q) { return !q[4] && used.indexOf(q[1]) < 0 && rx.some(function (r) { return r.test((q[3] || "").toLowerCase()); }); });
     return hits.length ? hits[Math.floor(Math.random() * hits.length)] : null;
   }
   function buildQuiz() { fillQuiz(document.getElementById("quiz"), G.faults); }
@@ -3072,7 +3269,8 @@
     bus: ["Buss vid hållplats", "special"], bump: ["Farthinder", "special"], bike: ["Cyklister", "cykel"], bikex: ["Cykelöverfart", "cykel"],
     tram: ["Spårvagn", "cykel"], park: ["Parkering", "parkering"], sign: ["Vägmärken", "skyltar"], overtake: ["Omkörningsförbud", "vagarbete"],
     works: ["Vägarbete", "vagarbete"], police: ["Polisens tecken", "polis"], camera: ["Hastighet", "polis"], accident: ["Hinder och olyckor", "polis"],
-    turnLane: ["Körfält i korsning", "stad"], verge: ["Bil på vägrenen", "polis"], glare: ["Helljus", "natt"], aqua: ["Vatten på vägen", "regn"]
+    turnLane: ["Körfält i korsning", "stad"], verge: ["Bil på vägrenen", "polis"], glare: ["Helljus", "natt"], aqua: ["Vatten på vägen", "regn"],
+    reverse: ["Backning", "parkering"], shoulder: ["Skuldertitt & döda vinkeln", "filbyte"], horse: ["Hästar på vägen", "land"]
   };
   function weakPoints() {
     var fc = store.faultCounts || {}, box = document.getElementById("weak"); box.innerHTML = "";
@@ -3085,8 +3283,10 @@
       var t = document.createElement("span"); t.textContent = WEAK[k][0] + " (" + fc[k] + ")"; row.appendChild(t);
       var li = LESSONS.findIndex(function (L) { return L.id === WEAK[k][1]; });
       if (li >= 0) { var b1 = document.createElement("button"); b1.type = "button"; b1.textContent = "Kör"; b1.addEventListener("click", function () { startLesson(li); }); row.appendChild(b1); }
-      var b2 = document.createElement("button"); b2.type = "button"; b2.textContent = "Frågor";
-      b2.addEventListener("click", function () { openPractice(k); }); row.appendChild(b2);
+      if (questionFor(k, [])) {
+        var b2 = document.createElement("button"); b2.type = "button"; b2.textContent = "Frågor";
+        b2.addEventListener("click", function () { openPractice(k); }); row.appendChild(b2);
+      }
       box.appendChild(row);
     });
   }
@@ -3127,6 +3327,7 @@
     var v = document.getElementById("optVoice"), s = document.getElementById("optSound");
     v.checked = !!store.voice; s.checked = !!store.sound;
     document.getElementById("opt3d").checked = !!store.view3d;
+    document.getElementById("optCalm").checked = !!store.calm;
     document.getElementById("optFacts").checked = store.facts !== false;
     document.getElementById("optTraffic").value = String(store.traffic || 0);
     document.getElementById("optSteer").value = store.steer === "auto" || store.steer === "tilt" ? store.steer : "manual";
@@ -3134,11 +3335,23 @@
     document.getElementById("pad").hidden = false;
   }
   document.getElementById("optVoice").addEventListener("change", function (e) { store.voice = e.target.checked; saveStore(); if (store.voice) speak("Hej! Jag är din lärare."); });
+  if (window.ROST) {
+    window.ROST.bindUI({
+      box: document.getElementById("voiceBox"),
+      select: document.getElementById("optVoiceSelect"),
+      rate: document.getElementById("optVoiceRate"),
+      rateOut: document.getElementById("optVoiceRateOut"),
+      testBtn: document.getElementById("optVoiceTest"),
+      tip: document.getElementById("optVoiceTip"),
+      sample: "Hej! I nästa korsning ska vi svänga höger. Här gäller högerregeln."
+    });
+  }
   document.getElementById("optSteer").addEventListener("change", function (e) { store.steer = e.target.value; saveStore(); if (store.steer === "tilt") tiltStart(); });
   document.getElementById("optTraffic").addEventListener("change", function (e) { store.traffic = +e.target.value; saveStore(); });
   document.getElementById("optWalkers").addEventListener("change", function (e) { store.walkers = +e.target.value; saveStore(); });
   document.getElementById("optFacts").addEventListener("change", function (e) { store.facts = e.target.checked; saveStore(); });
   document.getElementById("opt3d").addEventListener("change", function (e) { store.view3d = e.target.checked; saveStore(); });
+  document.getElementById("optCalm").addEventListener("change", function (e) { store.calm = e.target.checked; applyCalm(); saveStore(); });
   document.getElementById("optSound").addEventListener("change", function (e) { store.sound = e.target.checked; saveStore(); ensureAudio(); });
   document.getElementById("pause").addEventListener("click", pause);
   // ---------- real roads: pick a place ----------
@@ -3753,7 +3966,7 @@
     run: function (dt, n) { for (var i = 0; i < n && G && !G.over; i++) update(dt); },
     draw: function () { draw(); },
     api: { paint: paintGround, npcPose: npcPose, lightFor: lightFor, toG: toG, rot: rot, signImg: signImg, angDiff: angDiff,
-      barrierDown: barrierDown, hAt: hAt, mapArea: mapArea, roadWidth: mapRoadWidth, walkWidth: mapWalk, housesNear: mapHousesNear, treesNear: mapTreesNear, roundPath: function (pc, k) { var ex = pc.exitAt[k - 1]; return polyG(pc.C, roundLocal(270, ex.th, ex.a, 0, 30, pc.g)); }, turnPath: function (pc, dir) { return polyG(pc.C, myPath(pc, dir, pc.st.jx ? pickArm(pc, dir) : -1)); }, JH: JH, HW: HW, RB: RB, COL: COL } };
+      barrierDown: barrierDown, hAt: hAt, mapArea: mapArea, roadWidth: mapRoadWidth, walkWidth: mapWalk, housesNear: mapHousesNear, treesNear: mapTreesNear, parkedNear: mapParkedNear, roundPath: function (pc, k) { var ex = pc.exitAt[k - 1]; return polyG(pc.C, roundLocal(270, ex.th, ex.a, 0, 30, pc.g)); }, turnPath: function (pc, dir) { return polyG(pc.C, myPath(pc, dir, pc.st.jx ? pickArm(pc, dir) : -1)); }, JH: JH, HW: HW, RB: RB, COL: COL } };
 
   buildMenu();
   show("menu");

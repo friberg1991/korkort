@@ -22,13 +22,19 @@
     <span class="brand">Körkort</span>
     <span id="chapter" class="chapter"></span>
   </div>
-  <button id="speak" class="icon-btn" type="button" aria-label="Läs upp" hidden>🔊</button>
+  <button id="sprintTopBtn" class="chip-btn" type="button" title="Starta en kort snabbrunda på 10 frågor">⚡ 10</button>
+  <button id="speak" class="icon-btn" type="button" aria-label="Läs upp (L)" title="Läs upp (L)" hidden>🔊</button>
   <a id="driveBtn" class="drive-btn" href="spel.html" aria-label="Övningskör med lärare">🚗 Kör</a>
   <button id="menuBtn" class="icon-btn" type="button" aria-label="Meny">☰</button>
   <div class="bar"><div id="fill"></div></div>
 </header>
 
 <main id="card">
+  <div id="examBar" class="exam-bar" hidden>
+    <button id="examPrev" class="small-btn" type="button">◀ Föregående</button>
+    <button id="examFlag" class="small-btn" type="button">🚩 Flagga</button>
+    <button id="examGridBtn" class="small-btn" type="button">Översikt</button>
+  </div>
   <img id="pic" alt="" hidden>
   <h1 id="question"></h1>
   <div id="answers"></div>
@@ -36,6 +42,8 @@
     <p id="result"></p>
     <p id="why"></p>
   </section>
+  <div id="summaryActions" class="summary-actions" hidden></div>
+  <p id="kbdHint" class="kbd-hint"></p>
 </main>
 
 <footer class="bottom">
@@ -46,21 +54,85 @@
 
 <div id="sheet" class="sheet" hidden>
   <div class="panel" role="dialog" aria-label="Meny">
-    <a class="primary wide" href="spel.html" style="display:block;text-align:center;text-decoration:none;margin-bottom:12px">🚗 Övningskör med lärare</a>
-    <button id="examBtn" class="primary wide" type="button" style="margin:0 0 12px">📝 Övningsprov: 65 frågor, 50 min</button>
-    <h2>Kapitel</h2>
+    <div id="dailyCard" class="daily-card"></div>
+    <div id="theoryBadgesWrap" class="badgebox">
+      <div id="theoryBadges" class="badges"></div>
+      <div id="theoryBadgeText" class="badge-text"></div>
+    </div>
+    <a class="primary wide" href="spel.html" style="display:flex;align-items:center;justify-content:center;text-decoration:none;margin-bottom:8px">🚗 Övningskör med lärare</a>
+    <button id="sprintBtn" class="primary wide" type="button" style="margin:0 0 8px">⚡ Snabbrunda: 10 frågor (2–3 min)</button>
+    <button id="resumeExamBtn" class="accent-outline wide" type="button" hidden>▶ Fortsätt sparat övningsprov</button>
+    <button id="examBtn" class="ghost wide" type="button" style="margin:0 0 8px">📝 Övningsprov (65 eller 25 frågor)</button>
+    <button id="lexiconBtn" class="ghost wide" type="button" style="margin:0 0 12px">🪧 Skyltlexikon: bläddra i lugn och ro</button>
+    <h2 id="chapterHeading">Kapitel</h2>
     <div id="chapters"></div>
     <label class="row" id="wrongRow"><input type="checkbox" id="optWrong"> Bara frågor jag svarat fel på</label>
     <h2>Inställningar</h2>
+    <label class="row"><input type="checkbox" id="optCalm"> Lugnt läge (inga popups eller animationer)</label>
+    <label class="row">Dagsmål
+      <select id="optDailyGoal" class="select-inline">
+        <option value="5">5 frågor / dag</option>
+        <option value="10">10 frågor / dag</option>
+        <option value="20">20 frågor / dag</option>
+      </select>
+    </label>
     <label class="row"><input type="checkbox" id="optSound"> Ljud vid svar</label>
     <label class="row" id="ttsRow"><input type="checkbox" id="optTts"> Läs upp automatiskt</label>
+    <div id="voiceBox" class="voice-box">
+      <div class="voice-row">
+        <label for="optVoiceSelect">Röst</label>
+        <select id="optVoiceSelect" class="voice-sel"></select>
+        <button id="optVoiceTest" class="small-btn" type="button">▶ Provlyssna</button>
+      </div>
+      <div class="voice-row">
+        <label for="optVoiceRate">Hastighet</label>
+        <input id="optVoiceRate" class="voice-range" type="range" min="0.8" max="1.15" step="0.05" value="0.98">
+        <span id="optVoiceRateOut" class="voice-rate">0,98×</span>
+      </div>
+      <p id="optVoiceTip" class="voice-tip"></p>
+    </div>
     <button id="reset" class="ghost" type="button">Nollställ mina svar</button>
-    <p class="note">Fungerar utan internet när den är sparad på hemskärmen. Det du svarar sparas bara i den här mobilen.</p>
+    <p class="note">Fungerar utan internet när den är sparad på hemskärmen. Det du svarar sparas bara i den här enheten.</p>
     <button id="close" class="primary wide" type="button">Klar</button>
   </div>
 </div>
 
+<div id="examSetup" class="sheet" hidden>
+  <div class="panel" role="dialog" aria-label="Starta övningsprov">
+    <h2>Välj övningsprov</h2>
+    <p class="note" style="margin-top:0">Du kan flagga frågor och hoppa fritt mellan dem innan du lämnar in. Provet sparas automatiskt om sidan laddas om.</p>
+    <label class="row"><input type="checkbox" id="optUntimed"> Utan tidspress (ingen nedräkning)</label>
+    <button id="startFullExam" class="primary wide" type="button">📝 Fullt prov: 65 frågor (50 min, 52 rätt)</button>
+    <button id="startHalfExam" class="accent-outline wide" type="button">⚡ Halvprov: 25 frågor (20 min, 20 rätt)</button>
+    <button id="examSetupClose" class="ghost wide" type="button">Avbryt</button>
+  </div>
+</div>
+
+<div id="examGridSheet" class="sheet" hidden>
+  <div class="panel" role="dialog" aria-label="Frågeöversikt">
+    <h2>Frågeöversikt</h2>
+    <p id="examGridInfo" class="note" style="margin-top:0"></p>
+    <div id="examGrid" class="exam-grid"></div>
+    <button id="examSubmitNow" class="primary wide" type="button">Lämna in provet</button>
+    <button id="examGridClose" class="ghost wide" type="button">Tillbaka till frågan</button>
+  </div>
+</div>
+
+<div id="lexicon" class="sheet" hidden>
+  <div class="panel panel-tall" role="dialog" aria-label="Skyltlexikon">
+    <div class="lex-head">
+      <h2 style="margin:0">🪧 Skyltlexikon</h2>
+      <button id="lexClose" class="small-btn" type="button">Stäng</button>
+    </div>
+    <input id="lexSearch" class="lex-search" type="search" placeholder="Sök skylt eller kod (t.ex. stopp, B1, cykel)…" autocomplete="off">
+    <div id="lexTabs" class="lex-tabs"></div>
+    <p id="lexDesc" class="note" style="margin:6px 2px 10px"></p>
+    <div id="lexGrid" class="lex-grid"></div>
+  </div>
+</div>
+
 <script src="data.js"></script>
+<script src="rost.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

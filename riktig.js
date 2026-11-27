@@ -12,12 +12,44 @@
   var OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass-api.de/api/interpreter",
     "https://overpass.private.coffee/api/interpreter", "https://overpass.kumi.systems/api/interpreter"];
   var SEARCH = "https://nominatim.openstreetmap.org/search";
-  var ROADS = "service|motorway_link|trunk|primary|secondary|tertiary|unclassified|residential|living_street|road|trunk_link|primary_link|secondary_link|tertiary_link";
+  var ROADS = "service|motorway|motorway_link|trunk|primary|secondary|tertiary|unclassified|residential|living_street|road|trunk_link|primary_link|secondary_link|tertiary_link";
   var RANK = { service: -1, motorway: 7, trunk: 6, primary: 5, secondary: 4, tertiary: 3, unclassified: 2, road: 2, residential: 1, living_street: 0 };
   // Service roads (industrial areas, a school's road in) are drivable, but not a house's driveway,
   // a car park's aisles or a private road: those would make a crossing of every gate.
   var NOT_SERVICE = '["service"!~"^(driveway|parking_aisle|drive-through|emergency_access)$"]["access"!~"^(private|no)$"]';
   function skipWay(t) { return t.highway === "service" && (/^(driveway|parking_aisle|drive-through|emergency_access)$/.test(t.service || "") || /^(private|no)$/.test(t.access || "")); }
+  function landKind(t) {
+    if (!t) return null;
+    if (t.natural === "water" || t.water) return "water";
+    if (t.amenity === "parking" && !/^(underground|multi-storey|rooftop)$/.test(t.parking || "")) return "parking";
+    if (/^(industrial|commercial|retail)$/.test(t.landuse || "")) return "ind";
+    if (t.leisure === "pitch") return "pitch";
+    if (t.landuse === "forest" || t.natural === "wood") return "forest";
+    if (t.natural === "scrub") return "scrub";
+    if (t.landuse === "farmland") return "field";
+    if (t.leisure === "park" || t.leisure === "playground" || /^(grass|meadow|recreation_ground|cemetery)$/.test(t.landuse || "")) return "park";
+    return null;
+  }
+  function rings(members) {
+    var parts = (members || []).filter(function (m) { return m.type === "way" && m.role !== "inner" && m.geometry && m.geometry.length > 1; }).map(function (m) { return m.geometry.slice(); });
+    var out = [];
+    while (parts.length) {
+      var ring = parts.shift(), grew = true;
+      var same = function (a, b) { return a.lat === b.lat && a.lon === b.lon; };
+      while (grew && !same(ring[0], ring[ring.length - 1])) {
+        grew = false;
+        for (var i = 0; i < parts.length; i++) {
+          var p = parts[i], end = ring[ring.length - 1];
+          if (same(p[0], end)) ring = ring.concat(p.slice(1));
+          else if (same(p[p.length - 1], end)) ring = ring.concat(p.slice(0, -1).reverse());
+          else continue;
+          parts.splice(i, 1); grew = true; break;
+        }
+      }
+      if (ring.length > 3) out.push(ring);
+    }
+    return out;
+  }
   var R_ROADS = 1200, R_HOUSES = 1000, R_DRIVE = 900;    // metres around the place
   var RR = R_ROADS, RD = R_DRIVE;                        // the radii of the area being driven (bigger for a packed map)
   var DW = 2;                                            // the game's bend step (spel.js bendPiece)
@@ -50,7 +82,7 @@
     var ctl = typeof AbortController === "function" ? new AbortController() : null, timer = ctl ? setTimeout(function () { ctl.abort(); }, 60000) : 0;
     return fetch(OVERPASS[i], { method: "POST", body: "data=" + encodeURIComponent(query), headers: { "Content-Type": "application/x-www-form-urlencoded" }, signal: ctl ? ctl.signal : undefined })
       .then(function (r) { if (!r.ok) throw new Error("overpass " + r.status); return r.json(); })
-      .then(function (j) { clearTimeout(timer); return j; })
+      .then(function (j) { clearTimeout(timer); if (j && j.remark && /error|timed out/i.test(j.remark)) throw new Error("overpass remark"); return j; })
       .catch(function (e) {
         clearTimeout(timer);
         if (i + 1 >= OVERPASS.length) throw e;
@@ -60,7 +92,12 @@
   function load(lat, lon) {
     var ar = "(around:" + R_ROADS + "," + lat + "," + lon + ")", ah = "(around:" + R_HOUSES + "," + lat + "," + lon + ")";
     var q = '[out:json][timeout:90];way["highway"~"^(' + ROADS + ')$"]' + NOT_SERVICE + ar + ";out body qt;node(w);out body qt;" +
-      'way["building"]' + ah + ";out geom qt;";
+      '(way["building"]' + ah + ';rel["building"]' + ah + ';);out geom qt;' +
+      '(way["landuse"~"^(forest|grass|meadow|farmland|recreation_ground|cemetery|industrial|commercial|retail)$"]' + ah + ';' +
+      'way["natural"~"^(wood|water|scrub)$"]' + ah + ';way["leisure"~"^(pitch|park|playground)$"]' + ah + ';' +
+      'way["amenity"="parking"]["parking"!~"^(underground|multi-storey|rooftop)$"]' + ah + ';' +
+      'rel["natural"~"^(wood|water)$"]' + ah + ';way["highway"~"^(cycleway|footway)$"]' + ah + ';way["railway"="rail"]' + ah + ';);out geom qt;' +
+      'node["natural"="tree"]' + ah + ';out qt;way["natural"="tree_row"]' + ah + ';out geom qt;';
     // The hills come from another service at the same time and are added to the area when they come
     // (spel.js and spel3d.js read area.hg each frame); the drive does not wait for them, and is flat
     // without them.
@@ -161,6 +198,18 @@
         var tx = (m.t[ti + 1] - m.lon) * kx, ty = -(m.t[ti] - m.lat) * K, tk = Math.floor(tx / 60) + "," + Math.floor(ty / 60);
         (area.treeGrid[tk] = area.treeGrid[tk] || []).push({ x: tx, y: ty, id: ti });
       }
+      var unpackLines = function (arr) {
+        return (arr || []).map(function (x) {
+          var pts = [], bb = [1e9, 1e9, -1e9, -1e9], raw = Array.isArray(x[1]) ? x[1] : x, kind = Array.isArray(x[1]) ? x[0] : "rail";
+          for (var i = 0; i < raw.length; i += 2) {
+            var q = { x: (raw[i + 1] - m.lon) * kx, y: -(raw[i] - m.lat) * K };
+            pts.push(q); bb[0] = Math.min(bb[0], q.x); bb[1] = Math.min(bb[1], q.y); bb[2] = Math.max(bb[2], q.x); bb[3] = Math.max(bb[3], q.y);
+          }
+          return { k: kind, pts: pts, bb: bb };
+        });
+      };
+      area.paths = unpackLines(m.p);
+      area.rails = unpackLines(m.r);
       return area;
     });
   }
@@ -252,13 +301,57 @@
   function makeArea(json, lat0, lon0) {
     var K = 111320, kx = K * Math.cos(lat0 * DEG);
     function P(lat, lon) { return { x: (lon - lon0) * kx, y: -(lat - lat0) * K }; }
-    var nodes = {}, ways = [], houses = [];
+    var nodes = {}, ways = [], houses = [], lands = [], treeGrid = {}, paths = [], rails = [], treeId = 0;
+    function pushTree(x, y) {
+      var tk = Math.floor(x / 60) + "," + Math.floor(y / 60);
+      (treeGrid[tk] = treeGrid[tk] || []).push({ x: x, y: y, id: (treeId += 2) });
+    }
+    function polyObj(k, geom) {
+      var pts = [], bb = [1e9, 1e9, -1e9, -1e9];
+      geom.forEach(function (g) {
+        var q = P(g.lat, g.lon);
+        pts.push(q); bb[0] = Math.min(bb[0], q.x); bb[1] = Math.min(bb[1], q.y); bb[2] = Math.max(bb[2], q.x); bb[3] = Math.max(bb[3], q.y);
+      });
+      return { k: k, pts: pts, bb: bb };
+    }
     json.elements.forEach(function (e) {
-      if (e.type === "node") { var p = P(e.lat, e.lon); p.id = e.id; p.tags = e.tags || null; nodes[e.id] = p; return; }
-      if (e.type !== "way" || !e.tags) return;
-      if (e.tags.building && e.geometry) { var hs = makeHouse(e, P); if (hs) houses.push(hs); }
-      else if (e.tags.highway && drivable(e.tags)) ways.push(e);
+      if (e.type === "node") {
+        var p = P(e.lat, e.lon); p.id = e.id; p.tags = e.tags || null; nodes[e.id] = p;
+        if (e.tags && e.tags.natural === "tree" && !e.tags.highway) pushTree(p.x, p.y);
+        return;
+      }
+      if (!e.tags) return;
+      if (e.type === "relation") {
+        if (e.tags.building && e.members) {
+          rings(e.members).forEach(function (r, ri) {
+            var hs = makeHouse({ id: e.id * 10 + ri, tags: e.tags, geometry: r }, P);
+            if (hs) houses.push(hs);
+          });
+          return;
+        }
+        var rlk = !e.tags.highway ? landKind(e.tags) : null;
+        if (rlk && e.members) rings(e.members).forEach(function (r) { lands.push(polyObj(rlk, r)); });
+        return;
+      }
+      if (e.type !== "way") return;
+      if (e.tags.natural === "tree_row" && e.geometry) {
+        for (var ti = 1; ti < e.geometry.length; ti++) {
+          var ta = P(e.geometry[ti - 1].lat, e.geometry[ti - 1].lon), tb = P(e.geometry[ti].lat, e.geometry[ti].lon);
+          var tn = Math.max(1, Math.round(Math.hypot(tb.x - ta.x, tb.y - ta.y) / 8));
+          for (var tk = ti === 1 ? 0 : 1; tk <= tn; tk++) pushTree(ta.x + (tb.x - ta.x) * tk / tn, ta.y + (tb.y - ta.y) * tk / tn);
+        }
+        return;
+      }
+      if (e.tags.building && e.geometry) { var hs = makeHouse(e, P); if (hs) houses.push(hs); return; }
+      if (e.tags.railway === "rail" && e.geometry && e.geometry.length > 1) { rails.push(polyObj("rail", e.geometry)); return; }
+      if (/^(cycleway|footway)$/.test(e.tags.highway || "") && e.geometry && e.geometry.length > 1) { paths.push(polyObj(e.tags.highway, e.geometry)); return; }
+      if (e.tags.highway && e.nodes && drivable(e.tags)) { ways.push(e); return; }
+      var lk = !e.tags.highway ? landKind(e.tags) : null;
+      if (lk && e.geometry && e.geometry.length > 3) lands.push(polyObj(lk, e.geometry));
     });
+    // If a packed map has motorway_link ramps without any motorway, drop those dead-end ramps.
+    var hasMotorway = ways.some(function (w) { return w.tags.highway === "motorway"; });
+    if (!hasMotorway) ways = ways.filter(function (w) { return w.tags.highway !== "motorway_link"; });
     // A roundabout's nodes all become one point, at their middle.
     var parent = {};
     function find(a) { if (parent[a] === undefined) parent[a] = a; while (parent[a] !== a) { parent[a] = parent[parent[a]]; a = parent[a]; } return a; }
@@ -319,7 +412,7 @@
     });
     var grid = {};
     houses.forEach(function (h) { var k = Math.floor(h.cx / 60) + "," + Math.floor(h.cy / 60); (grid[k] = grid[k] || []).push(h); });
-    return { ok: edges.some(function (e) { return e.rank >= 1 && e.len > 50; }), verts: verts, edges: edges, lines: lines, grid: grid, houses: houses.length };
+    return { ok: edges.some(function (e) { return e.rank >= 1 && e.len > 50; }), verts: verts, edges: edges, lines: lines, grid: grid, houses: houses.length, lands: lands, treeGrid: treeGrid, paths: paths, rails: rails };
   }
   function makeHouse(e, P) {
     if (e.tags.building === "roof") return null;
@@ -329,7 +422,7 @@
     var cx = 0, cy = 0;
     pts.forEach(function (q) { cx += q.x; cy += q.y; });
     var lv = parseFloat(e.tags["building:levels"]);
-    return { id: e.id, pts: pts, cx: cx / pts.length, cy: cy / pts.length, h: lv > 0 ? Math.min(40, lv * 3 + 1.2) : null };
+    return { id: e.id, pts: pts, cx: cx / pts.length, cy: cy / pts.length, h: lv > 0 ? Math.min(40, lv * 3 + 1.2) : null, btype: e.tags.building || "yes" };
   }
 
   // ---------- ways out of a vertex ----------
@@ -396,7 +489,7 @@
     return { path: Math.round(path * 10) / 10, arm: Math.max(std, Math.round(path + 3.25 + 22)) };
   }
   // The game's ways: at a junction 0 ahead, 1 right, -1 left; in a roundabout exit 1 right, 2 ahead, 3 left.
-  function jsec(rel) { var d = rel / DEG; return Math.abs(d) <= 50 ? 0 : d > 50 && d <= 150 ? 1 : d < -50 && d >= -150 ? -1 : null; }
+  function jsec(rel) { var d = rel / DEG; return Math.abs(d) <= 50 ? 0 : d > 50 && d <= 165 ? 1 : d < -50 && d >= -165 ? -1 : null; }
   function rsec(rel) { var d = rel / DEG; return Math.abs(d) <= 45 ? 2 : d > 45 && d <= 135 ? 1 : d < -45 && d >= -135 ? 3 : null; }
   // A real roundabout may be left by any exit but the way in: straight on gets the same small bonus as at a junction.
   function rall(rel) { var d = Math.abs(rel / DEG); return d <= 45 ? 2 : d <= 172 ? 1 : null; }
@@ -531,7 +624,8 @@
   function edgesOf(ln, W) {
     if (ln.my === 2 && ln.opp) return { r: 5.25, l: -1.75 - 3.5 * ln.opp };
     if (ln.my === 2) return { r: 1.75, l: -5.25 };
-    return { r: W / 2 - 1.75, l: -1.75 - W / 2 };
+    if (ln.opp === 0) return { r: Math.max(1.75, W / 2 - 0.5), l: -Math.max(2.75, W / 2 + 0.5) };
+    return { r: Math.max(1.55, W / 2 - 1.75), l: -1.75 - Math.max(3.3, W / 2) };
   }
   function nameOf(t) { return t.name || (t.ref ? "Väg " + t.ref.split(";")[0] : ""); }
   function snap(v) { return v === WALK ? WALK : Math.max(20, Math.min(110, Math.round(v / 10) * 10)); }
@@ -619,7 +713,7 @@
   // Whether a road can join pose P to socket E: E far enough ahead, both ends turned less than 70 degrees.
   function socketsFit(P, E) {
     var dx = E.x - P.x, dy = E.y - P.y, d = Math.hypot(dx, dy), h = headingOf(dx, dy);
-    return d >= 4 && Math.abs(angDiff(h, P.a)) < 70 * DEG && Math.abs(angDiff(E.a, h)) < 70 * DEG;
+    return d >= 3 && Math.abs(angDiff(h, P.a)) < 80 * DEG && Math.abs(angDiff(E.a, h)) < 80 * DEG;
   }
   // A smooth curve from pose P to pose E (a cubic Hermite spline), a point every metre.
   function hermite(P, E) {
@@ -634,10 +728,10 @@
   function legSteps(run, leg, startKind, offset, P) {
     var cutS = startKind === "junction" ? run.jh : startKind === "round" ? run.lastArm || run.rbArm : offset || 0;
     // A junction too close for the game's junction to fit before it is driven straight through as part
-    // of the road (when the way goes straight on), so the next one still lands in its real place.
-    for (var guard = 0; leg.kind === "junction" && leg.line.len - cutS - run.jh < 12 && guard < 6; guard++) {
+    // of the road (when the way goes straight or bends gently), so closely spaced split intersections stay smooth.
+    for (var guard = 0; leg.kind === "junction" && leg.line.len - cutS - run.jh < 14 && guard < 6; guard++) {
       var ch0 = chooseFor(run, armsAt(leg.end, leg.hs[leg.hs.length - 1]), jsec);
-      if (!ch0 || ch0.s !== 0) break;
+      if (!ch0 || (ch0.s !== 0 && Math.abs(ch0.a.rel) > 35 * DEG)) break;
       leg = joinLegs(leg, legFrom(ch0.a.h));
     }
     var cutE = leg.kind === "junction" ? run.jh : leg.kind === "round" ? rbGeom(leg.end, run.rbArm).arm : run.rbArm;   // a dead end gets a turning circle
@@ -704,6 +798,7 @@
       edges: leg.hs.map(function (x) { return x.e.i; }) };
     // A small residential street: no pavement and no centre line, as in a villa area.
     if ((main.e.rank <= 1 && env === "stad") || main.e.service) { road.noWalk = true; road.small = true; }
+    if (ln.opp === 0) { road.opp = 0; road.center = "none"; }
     // Two lanes my way: both may be driven, with lane lines between (never a small street's look).
     if (ln.my === 2) {
       road.my = 2; road.opp = ln.opp; road.lanes = ln.opp ? [0, 3.5] : [0, -3.5]; road.small = false;

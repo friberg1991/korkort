@@ -76,7 +76,7 @@ button, input, textarea { font: inherit; color: inherit; }
   // `file`: a map packed with the app; without it the streets are fetched.
   var HOMES = { eskilstuna: { name: "Eskilstuna", file: "eskilstuna.json", lat: 59.3712, lon: 16.5094 }, skogstorp: { name: "Skogstorp", file: "skogstorp.json", lat: 59.32496, lon: 16.48529 } };
   var COL = { grass: "#709c54", asph: "#4c5056", walk: "#c6c2b8", house: "#c9a0a0", roof: "#7d4a3a" };
-  var LAND = { forest: "#55803f", scrub: "#6b9150", park: "#80b060", field: "#b3bd73", water: "#4f86b0", pitch: "#5da94a" };
+  var LAND = { ind: "#9ea28c", forest: "#55803f", scrub: "#6b9150", park: "#80b060", field: "#b3bd73", parking: "#6c7077", water: "#4f86b0", pitch: "#5da94a" };
   var DEG = Math.PI / 180, K = 111320, ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/";
   // Backgrounds to compare the game's streets with. Trees hide many streets on the satellite image, so
   // one mode lays Esri's road lines over it, and one is a plain street map (Esri's, not OpenStreetMap's).
@@ -153,15 +153,26 @@ button, input, textarea { font: inherit; color: inherit; }
     ctx.save(); ctx.globalAlpha = mix;
     ctx.translate(W / 2, H / 2); ctx.scale(view.s, view.s); ctx.translate(-view.x, -view.y);
     var inView = function (bb) { return bb[2] > x0 && bb[0] < x1 && bb[3] > y0 && bb[1] < y1; };
-    ["field", "park", "scrub", "forest", "water", "pitch"].forEach(function (k) {
+    ["ind", "field", "park", "scrub", "forest", "parking", "water", "pitch"].forEach(function (k) {
       (area.lands || []).forEach(function (l) { if (l.k === k && inView(l.bb)) { poly(l.pts); ctx.closePath(); ctx.fillStyle = LAND[k]; ctx.fill(); } });
     });
     ctx.lineCap = ctx.lineJoin = "round";
+    (area.paths || []).forEach(function (pt) {
+      if (!inView(pt.bb)) return;
+      ctx.strokeStyle = pt.k === "cycleway" ? "#7a5b54" : "#b8b3a6";
+      ctx.lineWidth = pt.k === "cycleway" ? 2.4 : 1.7;
+      poly(pt.pts); ctx.stroke();
+    });
+    (area.rails || []).forEach(function (rl) {
+      if (!inView(rl.bb)) return;
+      ctx.strokeStyle = "#8a8074"; ctx.lineWidth = 4.2; poly(rl.pts); ctx.stroke();
+      ctx.strokeStyle = "#3c3f44"; ctx.lineWidth = 1.6; poly(rl.pts); ctx.stroke();
+    });
     var es = area.edges.filter(function (e) {
       if (!e.bb) { e.bb = [1e9, 1e9, -1e9, -1e9]; e.pts.forEach(function (q) { e.bb[0] = Math.min(e.bb[0], q.x); e.bb[1] = Math.min(e.bb[1], q.y); e.bb[2] = Math.max(e.bb[2], q.x); e.bb[3] = Math.max(e.bb[3], q.y); }); }
       return inView(e.bb);
     });
-    var width = function (e) { return e.rank >= 4 ? 8.5 : e.rank === 3 ? 7 : e.rank === 2 ? 6.2 : e.rank === 0 ? 4.5 : 5.6; };
+    var width = function (e) { return e.w || (e.w = window.RIKTIG.width(e)); };
     es.forEach(function (e) { ctx.strokeStyle = COL.walk; ctx.lineWidth = width(e) + (e.rank >= 2 ? 5.2 : 1.2); poly(e.pts); ctx.stroke(); });
     es.forEach(function (e) { ctx.strokeStyle = e.ow ? "#5a4a8a" : COL.asph; ctx.lineWidth = width(e); poly(e.pts); ctx.stroke(); });
     area.houseList.forEach(function (h) {
