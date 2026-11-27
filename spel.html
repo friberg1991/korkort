@@ -194,6 +194,19 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
 @media (prefers-reduced-motion: reduce) {
   #game.shake-small canvas, #game.shake-big canvas, #say.pop, #speed.over, #limit.new { animation: none; }
 }
+body.calm #game.shake-small canvas, body.calm #game.shake-big canvas, body.calm #say.pop, body.calm #speed.over, body.calm #limit.new { animation: none; }
+body.calm #flash.on, body.calm #flash.good { box-shadow: none; }
+#say .say-body { flex: 1; min-width: 0; }
+#sayRepeat { flex: none; width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255,255,255,0.06); font-size: 16px; padding: 0; pointer-events: auto; align-self: center; }
+#sayRepeat:hover { border-color: var(--accent); }
+#navHint { position: absolute; right: 10px; top: calc(86px + env(safe-area-inset-top)); display: flex; align-items: center; gap: 10px;
+  padding: 8px 12px; border-radius: 14px; background: rgba(13,18,23,0.88); border: 1px solid rgba(12,210,157,0.5);
+  box-shadow: 0 4px 18px rgba(0,0,0,0.35); pointer-events: none; z-index: 4; max-width: min(240px, calc(100% - 20px)); }
+#navHint .nh-arr { flex: none; width: 38px; height: 38px; border-radius: 10px; background: var(--accent); color: #06221b; display: grid; place-items: center; font-size: 22px; font-weight: 900; line-height: 1; }
+#navHint .nh-main { font-size: 15px; font-weight: 700; line-height: 1.2; }
+#navHint .nh-rule { font-size: 12px; color: var(--gold); margin-top: 2px; }
+#game.withMini #navHint { top: calc(244px + env(safe-area-inset-top)); width: 150px; }
+#game.withMini.miniBig #navHint { top: calc(94px + min(340px, 72vw, 52vh) + env(safe-area-inset-top)); }
 
 /* Touch pad: blinkers left, pedals right */
 #pad { position: absolute; left: 0; right: 0; bottom: calc(70px + env(safe-area-inset-bottom)); height: 0; }
@@ -227,6 +240,7 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
     <div id="weak" class="weak" hidden></div>
     <div id="lessons"></div>
     <label class="row"><input type="checkbox" id="opt3d"> 3D: kör inifrån bilen (bäst med mobilen på tvären; på datorn: dra med musen eller håll Z eller X för att titta åt sidan, håll kvar för att titta över axeln)</label>
+    <label class="row"><input type="checkbox" id="optCalm"> Lugnt läge (inget blink eller skak vid fel, inga extra faktarutor)</label>
     <label class="row">Styrning <select id="optSteer"><option value="manual">Jag styr själv</option><option value="auto">Bilen följer vägen</option><option value="tilt">Vrid mobilen som en ratt (liggande)</option></select></label>
     <label class="row">Trafik <select id="optTraffic"><option value="0">Som vanligt</option><option value="1">Mer</option><option value="2">Mycket</option></select></label>
     <label class="row">Fotgängare <select id="optWalkers"><option value="0">Som vanligt</option><option value="1">Fler</option><option value="2">Många</option></select></label>
@@ -234,7 +248,7 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
     <label class="row"><input type="checkbox" id="optVoice"> Läraren pratar (uppläsning)</label>
     <label class="row"><input type="checkbox" id="optSound"> Ljud (blinkers, sirener)</label>
     <div class="keys" id="keysHelp">
-      Tangentbord: <b>↑</b> gasa, <b>↓</b> bromsa, <b>←</b> / <b>→</b> styr, <b>Q</b> / <b>E</b> blinkar, <b>Esc</b> paus.
+      Tangentbord: <b>↑</b>/<b>W</b> gasa, <b>↓</b>/<b>S</b>/<b>Mellanslag</b> bromsa, <b>←</b>/<b>→</b> eller <b>A</b>/<b>D</b> styr, <b>Q</b>/<b>E</b> blinkar, <b>Z</b>/<b>X</b> titta åt sidan (3D), <b>H</b> helljus, <b>R</b> backen, <b>I</b> säg igen, <b>Backspace</b> backa 5 sek vid krock, <b>Esc</b> paus.<br>
       Med "Bilen följer vägen" blinkar pilarna i stället, och bilen svänger dit du blinkar.<br>
       Mobil: knapparna på skärmen. Stora pilar styr, små pilar blinkar.
     </div>
@@ -246,15 +260,16 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
 <div id="game" hidden>
   <canvas id="cv"></canvas>
   <div id="flash"></div>
-  <div id="say"><div class="face">🧑‍🏫</div><div><div class="who">LÄRAREN</div><div class="text" id="sayText"></div></div></div>
+  <div id="say"><div class="face">🧑‍🏫</div><div class="say-body"><div class="who">LÄRAREN</div><div class="text" id="sayText"></div></div><button id="sayRepeat" type="button" title="Säg igen (I)" aria-label="Säg igen">🔁</button></div>
   <div id="osm" hidden>© OpenStreetMap</div>
   <div id="mini" hidden><canvas id="miniCv"></canvas><div id="miniCredit"></div><button id="miniSat" type="button" aria-label="Satellitbild">🛰️</button></div>
   <div id="gps" hidden><div class="row1"><div id="gpsArrow">↑</div><div id="gpsDist"></div></div><div id="gpsInto"></div><div id="gpsTo"></div></div>
+  <div id="navHint" hidden><div class="nh-arr" id="nhArr">↑</div><div><div class="nh-main" id="nhMain"></div><div class="nh-rule" id="nhRule"></div></div></div>
   <div id="street" hidden></div>
   <div id="fact" class="fact"><b>💡 Visste du att…</b><span id="factText"></span></div>
   <div id="pad">
-    <button id="bl" type="button" aria-label="Blinka vänster">◀</button>
-    <button id="br" type="button" aria-label="Blinka höger">▶</button>
+    <button id="bl" type="button" aria-label="Styr vänster">◀</button>
+    <button id="br" type="button" aria-label="Styr höger">▶</button>
     <button id="kl" type="button" aria-label="Blinka vänster">⇦</button>
     <button id="hb" type="button" aria-label="Helljus" hidden>💡</button>
     <button id="rv" type="button" aria-label="Backen" hidden>R</button>
@@ -350,6 +365,7 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
     <p id="summary"></p>
     <div id="faultList"></div>
     <div id="quiz" class="quiz" hidden></div>
+    <button class="btn primary" id="rewindBtn" type="button" hidden>⏪ Backa 5 sek och försök igen (Backspace)</button>
     <button class="btn primary" id="next" type="button">Nästa lektion</button>
     <button class="btn" id="again" type="button">Kör lektionen igen</button>
     <button class="btn" id="toMenu" type="button">Till lektionerna</button>

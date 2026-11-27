@@ -111,6 +111,10 @@
     // Z and X held: a glance left or right, held longer a look over the shoulder (the blind spot).
     function lookDir(e) { var k = e.key; return k === "z" || k === "Z" ? -1 : k === "x" || k === "X" ? 1 : 0; }
     document.addEventListener("keydown", function (e) {
+      var tag = e.target && e.target.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      var gEl = document.getElementById("game"), pEl = document.getElementById("paused"), rEl = document.getElementById("result");
+      if (!gEl || gEl.hidden || (pEl && !pEl.hidden) || (rEl && !rEl.hidden)) return;
       var d = lookDir(e); if (!d) return;
       if (lookKey !== d) { lookKey = d; lookHeld = 0; }
       e.preventDefault();
@@ -1185,7 +1189,7 @@
     grass.material = mat(snowy ? 0xe6ebee : 0x709c54);
     paintSky(snowy, night);
     if (rainy) { clouds.visible = false; forest.children[0].material.color.setHex(0x7f8a86); }
-    if (flakes) { scene.remove(flakes); flakes = null; }
+    if (flakes) { scene.remove(flakes); flakes.geometry.dispose(); flakes.material.dispose(); flakes = null; }
     if (snowy && w !== "ice" || rainy) {
       var n = rainy ? 2400 : 1600, pos = new Float32Array(n * 3);
       for (var i = 0; i < n; i++) { pos[i * 3] = (Math.random() - 0.5) * 60; pos[i * 3 + 1] = Math.random() * 14; pos[i * 3 + 2] = (Math.random() - 0.5) * 60; }

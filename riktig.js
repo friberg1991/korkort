@@ -50,7 +50,7 @@
     var ctl = typeof AbortController === "function" ? new AbortController() : null, timer = ctl ? setTimeout(function () { ctl.abort(); }, 60000) : 0;
     return fetch(OVERPASS[i], { method: "POST", body: "data=" + encodeURIComponent(query), headers: { "Content-Type": "application/x-www-form-urlencoded" }, signal: ctl ? ctl.signal : undefined })
       .then(function (r) { if (!r.ok) throw new Error("overpass " + r.status); return r.json(); })
-      .then(function (j) { clearTimeout(timer); return j; })
+      .then(function (j) { clearTimeout(timer); if (j && j.remark && /error|timed out/i.test(j.remark)) throw new Error("overpass remark"); return j; })
       .catch(function (e) {
         clearTimeout(timer);
         if (i + 1 >= OVERPASS.length) throw e;
