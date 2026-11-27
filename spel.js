@@ -951,8 +951,9 @@
   if (window.speechSynthesis) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
   function speak(text) {
     if (!store.voice || !window.speechSynthesis) return;
+    if (window.ROST) { window.ROST.speak(text, { cancel: false }); return; }
     var u = new SpeechSynthesisUtterance(text.replace(/km\/h/g, "kilometer i timmen"));
-    u.lang = "sv-SE"; if (svVoice) u.voice = svVoice; u.rate = 1.05;
+    u.lang = "sv-SE"; if (svVoice) u.voice = svVoice; u.rate = 0.98;
     speechSynthesis.speak(u);
   }
 
@@ -3334,6 +3335,17 @@
     document.getElementById("pad").hidden = false;
   }
   document.getElementById("optVoice").addEventListener("change", function (e) { store.voice = e.target.checked; saveStore(); if (store.voice) speak("Hej! Jag är din lärare."); });
+  if (window.ROST) {
+    window.ROST.bindUI({
+      box: document.getElementById("voiceBox"),
+      select: document.getElementById("optVoiceSelect"),
+      rate: document.getElementById("optVoiceRate"),
+      rateOut: document.getElementById("optVoiceRateOut"),
+      testBtn: document.getElementById("optVoiceTest"),
+      tip: document.getElementById("optVoiceTip"),
+      sample: "Hej! I nästa korsning ska vi svänga höger. Här gäller högerregeln."
+    });
+  }
   document.getElementById("optSteer").addEventListener("change", function (e) { store.steer = e.target.value; saveStore(); if (store.steer === "tilt") tiltStart(); });
   document.getElementById("optTraffic").addEventListener("change", function (e) { store.traffic = +e.target.value; saveStore(); });
   document.getElementById("optWalkers").addEventListener("change", function (e) { store.walkers = +e.target.value; saveStore(); });

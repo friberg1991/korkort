@@ -342,6 +342,7 @@
   }
 
   function speak(texts) {
+    if (window.ROST) { window.ROST.speak(texts, { cancel: true }); return; }
     if (!synth) return;
     synth.cancel();
     var voice = swedishVoice();
@@ -1092,7 +1093,7 @@
     el.examGridSheet.hidden = true;
     el.lexicon.hidden = true;
   }
-  function openMenu() { buildMenu(); el.sheet.hidden = false; }
+  function openMenu() { buildMenu(); if (window.ROST) window.ROST.refresh(); el.sheet.hidden = false; }
 
   // ---------------------------------------------------------------------
   // Event wiring
@@ -1228,8 +1229,20 @@
   // Reading aloud only where the device can do it.
   if (synth) {
     el.speak.hidden = false;
+    if (window.ROST) {
+      window.ROST.bindUI({
+        box: $("voiceBox"),
+        select: $("optVoiceSelect"),
+        rate: $("optVoiceRate"),
+        rateOut: $("optVoiceRateOut"),
+        testBtn: $("optVoiceTest"),
+        tip: $("optVoiceTip"),
+        sample: "Vilken hastighet gäller normalt inom tättbebyggt område?"
+      });
+    }
   } else {
     el.ttsRow.hidden = true;
+    if ($("voiceBox")) $("voiceBox").hidden = true;
   }
 
   // Works offline once opened: everything is kept by the service worker.

@@ -77,6 +77,15 @@ a { color: var(--accent); }
 .row { display: flex; align-items: center; gap: 10px; padding: 8px 2px; color: var(--dim); }
 .row input { width: 20px; height: 20px; accent-color: var(--accent); }
 .row select { margin-left: auto; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--btn); color: var(--text); font: inherit; font-size: 15px; }
+.voice-box { margin: 2px 0 8px 28px; padding: 10px 12px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); }
+.voice-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--dim); font-size: 14px; }
+.voice-row:last-of-type { margin-bottom: 4px; }
+.voice-row label { flex: none; min-width: 68px; }
+.voice-row select { flex: 1; min-width: 0; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--btn); color: var(--text); font: inherit; font-size: 14px; }
+.voice-row input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent); }
+.voice-row button { flex: none; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--btn); color: var(--text); font-size: 13px; font-weight: 600; }
+.voice-rate { flex: none; min-width: 42px; text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; }
+.voice-tip { margin: 4px 0 0; font-size: 12px; line-height: 1.4; color: var(--dim); }
 .keys { font-size: 14px; color: var(--dim); border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
 .btn { display: block; width: 100%; padding: 13px; margin: 8px 0 0; border: 0; border-radius: 12px; background: var(--btn); text-align: center; text-decoration: none; color: var(--text); }
 .btn.primary { background: var(--accent); color: #06231a; font-weight: 700; }
@@ -246,6 +255,19 @@ body.calm #flash.on, body.calm #flash.good { box-shadow: none; }
     <label class="row">Fotgängare <select id="optWalkers"><option value="0">Som vanligt</option><option value="1">Fler</option><option value="2">Många</option></select></label>
     <label class="row"><input type="checkbox" id="optFacts"> Visste du att… (små faktarutor medan du kör)</label>
     <label class="row"><input type="checkbox" id="optVoice"> Läraren pratar (uppläsning)</label>
+    <div id="voiceBox" class="voice-box">
+      <div class="voice-row">
+        <label for="optVoiceSelect">Röst</label>
+        <select id="optVoiceSelect"></select>
+        <button id="optVoiceTest" type="button">▶ Provlyssna</button>
+      </div>
+      <div class="voice-row">
+        <label for="optVoiceRate">Hastighet</label>
+        <input id="optVoiceRate" type="range" min="0.8" max="1.15" step="0.05" value="0.98">
+        <span id="optVoiceRateOut" class="voice-rate">0,98×</span>
+      </div>
+      <p id="optVoiceTip" class="voice-tip"></p>
+    </div>
     <label class="row"><input type="checkbox" id="optSound"> Ljud (blinkers, sirener)</label>
     <div class="keys" id="keysHelp">
       Tangentbord: <b>↑</b>/<b>W</b> gasa, <b>↓</b>/<b>S</b>/<b>Mellanslag</b> bromsa, <b>←</b>/<b>→</b> eller <b>A</b>/<b>D</b> styr, <b>Q</b>/<b>E</b> blinkar, <b>Z</b>/<b>X</b> titta åt sidan (3D), <b>H</b> helljus, <b>R</b> backen, <b>I</b> säg igen, <b>Backspace</b> backa 5 sek vid krock, <b>Esc</b> paus.<br>
@@ -376,6 +398,7 @@ body.calm #flash.on, body.calm #flash.good { box-shadow: none; }
 <script src="three.min.js"></script>
 <script src="spel3d.js"></script>
 <script src="riktig.js"></script>
+<script src="rost.js"></script>
 <script src="spel.js"></script>
 </body>
 </html>

@@ -78,6 +78,19 @@
     </label>
     <label class="row"><input type="checkbox" id="optSound"> Ljud vid svar</label>
     <label class="row" id="ttsRow"><input type="checkbox" id="optTts"> Läs upp automatiskt</label>
+    <div id="voiceBox" class="voice-box">
+      <div class="voice-row">
+        <label for="optVoiceSelect">Röst</label>
+        <select id="optVoiceSelect" class="voice-sel"></select>
+        <button id="optVoiceTest" class="small-btn" type="button">▶ Provlyssna</button>
+      </div>
+      <div class="voice-row">
+        <label for="optVoiceRate">Hastighet</label>
+        <input id="optVoiceRate" class="voice-range" type="range" min="0.8" max="1.15" step="0.05" value="0.98">
+        <span id="optVoiceRateOut" class="voice-rate">0,98×</span>
+      </div>
+      <p id="optVoiceTip" class="voice-tip"></p>
+    </div>
     <button id="reset" class="ghost" type="button">Nollställ mina svar</button>
     <p class="note">Fungerar utan internet när den är sparad på hemskärmen. Det du svarar sparas bara i den här enheten.</p>
     <button id="close" class="primary wide" type="button">Klar</button>
@@ -119,6 +132,7 @@
 </div>
 
 <script src="data.js"></script>
+<script src="rost.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

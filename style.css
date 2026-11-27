@@ -392,3 +392,34 @@ body.calm .toast { display: none !important; }
 @media (prefers-reduced-motion: reduce) {
   .answer.right, .answer.wrong, #explain, .panel, .toast { animation: none; }
 }
+
+/* Shared voice selector box */
+.voice-box {
+  margin: 4px 0 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--line);
+}
+.voice-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.voice-row:last-of-type { margin-bottom: 4px; }
+.voice-row label { flex: none; font-size: 14px; color: var(--dim); min-width: 70px; }
+.voice-sel {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--btn);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+.voice-range { flex: 1; min-width: 0; accent-color: var(--accent); }
+.voice-rate { flex: none; min-width: 42px; text-align: right; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.voice-tip { margin: 4px 0 0; font-size: 12px; line-height: 1.4; color: var(--muted); }
