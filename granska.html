@@ -157,6 +157,17 @@ button, input, textarea { font: inherit; color: inherit; }
       (area.lands || []).forEach(function (l) { if (l.k === k && inView(l.bb)) { poly(l.pts); ctx.closePath(); ctx.fillStyle = LAND[k]; ctx.fill(); } });
     });
     ctx.lineCap = ctx.lineJoin = "round";
+    (area.paths || []).forEach(function (pt) {
+      if (!inView(pt.bb)) return;
+      ctx.strokeStyle = pt.k === "cycleway" ? "#7a5b54" : "#b8b3a6";
+      ctx.lineWidth = pt.k === "cycleway" ? 2.4 : 1.7;
+      poly(pt.pts); ctx.stroke();
+    });
+    (area.rails || []).forEach(function (rl) {
+      if (!inView(rl.bb)) return;
+      ctx.strokeStyle = "#8a8074"; ctx.lineWidth = 4.2; poly(rl.pts); ctx.stroke();
+      ctx.strokeStyle = "#3c3f44"; ctx.lineWidth = 1.6; poly(rl.pts); ctx.stroke();
+    });
     var es = area.edges.filter(function (e) {
       if (!e.bb) { e.bb = [1e9, 1e9, -1e9, -1e9]; e.pts.forEach(function (q) { e.bb[0] = Math.min(e.bb[0], q.x); e.bb[1] = Math.min(e.bb[1], q.y); e.bb[2] = Math.max(e.bb[2], q.x); e.bb[3] = Math.max(e.bb[3], q.y); }); }
       return inView(e.bb);

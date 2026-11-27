@@ -7,7 +7,7 @@ const fs = require("fs"), path = require("path");
 // Houses, ground and trees as far out as the roads go, so the edge of town is not bare.
 const PLACES = { eskilstuna: [59.3712, 16.5094, 4000, 4000], skogstorp: [59.32496, 16.48529, 2500, 2500] };
 const NAME = process.argv[2] || "eskilstuna", [LAT, LON, R_ROADS, R_HOUSES] = PLACES[NAME];
-const ROADS = "service|motorway_link|trunk|primary|secondary|tertiary|unclassified|residential|living_street|road|trunk_link|primary_link|secondary_link|tertiary_link";
+const ROADS = "service|motorway|motorway_link|trunk|primary|secondary|tertiary|unclassified|residential|living_street|road|trunk_link|primary_link|secondary_link|tertiary_link";
 const KEEP = ["highway", "name", "ref", "oneway", "maxspeed", "junction", "motor_vehicle", "motorcar", "access", "area", "crossing", "traffic_calming",
   "service", "bridge", "layer", "lanes", "lanes:forward", "lanes:backward", "turn:lanes", "turn:lanes:forward", "turn:lanes:backward", "width"];
 // "ytor" as a second word fetches only the ground areas and adds them to the existing file
@@ -21,12 +21,13 @@ const qLand = `[out:json][timeout:300];` +
   `rel["landuse"~"^(forest|meadow|farmland)$"](around:${R_HOUSES},${LAT},${LON});rel["natural"~"^(wood|water)$"](around:${R_HOUSES},${LAT},${LON}););out geom qt;` +
   // Car parks (not underground or in a building) and industrial or shopping areas, so they are not grass.
   `(way["amenity"="parking"]["parking"!~"^(underground|multi-storey|rooftop)$"](around:${R_HOUSES},${LAT},${LON});` +
-  `way["landuse"~"^(industrial|commercial|retail)$"](around:${R_HOUSES},${LAT},${LON});rel["landuse"~"^(industrial|commercial|retail)$"](around:${R_HOUSES},${LAT},${LON}););out geom qt;` +
+  `way["landuse"~"^(industrial|commercial|retail)$"](around:${R_HOUSES},${LAT},${LON});rel["landuse"~"^(industrial|commercial|retail)$"](around:${R_HOUSES},${LAT},${LON});` +
+  `way["highway"~"^(cycleway|footway)$"](around:${R_HOUSES},${LAT},${LON});way["railway"="rail"](around:${R_HOUSES},${LAT},${LON}););out geom qt;` +
   `node["natural"="tree"](around:${R_HOUSES},${LAT},${LON});out qt;way["natural"="tree_row"](around:${R_HOUSES},${LAT},${LON});out geom qt;`;
 // Service roads, but not driveways, car park aisles or private roads (riktig.js NOT_SERVICE).
 const NOT_SERVICE = '["service"!~"^(driveway|parking_aisle|drive-through|emergency_access)$"]["access"!~"^(private|no)$"]';
 const qRoads = `[out:json][timeout:300];way["highway"~"^(${ROADS})$"]${NOT_SERVICE}(around:${R_ROADS},${LAT},${LON});out body qt;node(w);out body qt;`;
-const qHouses = `[out:json][timeout:300];way["building"](around:${R_HOUSES},${LAT},${LON});out geom qt;`;
+const qHouses = `[out:json][timeout:300];(way["building"](around:${R_HOUSES},${LAT},${LON});rel["building"](around:${R_HOUSES},${LAT},${LON}););out geom qt;`;
 // What kind of ground an area is, as the game draws it.
 function landKind(t) {
   if (!t) return null;
@@ -80,7 +81,7 @@ function tagsOf(t) { if (!t) return null; const o = {}; let any = false; KEEP.fo
   const parts = ONLY_LAND ? [qLand] : [qRoads, qHouses, qLand];
   const json = { elements: [] };
   for (const q of parts) { const j = await ask(q); json.elements = json.elements.concat(j.elements); json.osm3s = json.osm3s || j.osm3s; console.log("del klar:", j.elements.length, "saker"); }
-  const out = { lat: LAT, lon: LON, rRoads: R_ROADS, rHouses: R_HOUSES, date: json.osm3s && json.osm3s.timestamp_osm_base, n: [], w: [], b: [], a: [], t: [] };
+  const out = { lat: LAT, lon: LON, rRoads: R_ROADS, rHouses: R_HOUSES, date: json.osm3s && json.osm3s.timestamp_osm_base, n: [], w: [], b: [], a: [], t: [], p: [], r: [] };
   const flat = geo => { const g = []; geo.forEach(p => { g.push(r5(p.lat), r5(p.lon)); }); return g; };
   // A tree row becomes a tree every 8 m along it.
   const rowTrees = geo => {
@@ -92,6 +93,14 @@ function tagsOf(t) { if (!t) return null; const o = {}; let any = false; KEEP.fo
   json.elements.forEach(e => {
     if (e.type === "node" && e.tags && e.tags.natural === "tree" && !e.tags.highway) { out.t.push(r5(e.lat), r5(e.lon)); return; }
     if (e.type === "way" && e.tags && e.tags.natural === "tree_row" && e.geometry) { rowTrees(e.geometry); return; }
+    if (e.type === "relation" && e.tags && e.tags.building && e.members) {
+      if (e.tags.building === "roof") return;
+      const lv = parseFloat(e.tags["building:levels"]) || 0;
+      rings(e.members).forEach((r, ri) => out.b.push([e.id * 10 + ri, lv, flat(r)]));
+      return;
+    }
+    if (e.type === "way" && e.tags && e.tags.railway === "rail" && e.geometry && e.geometry.length > 1) { out.r.push(flat(e.geometry)); return; }
+    if (e.type === "way" && e.tags && /^(cycleway|footway)$/.test(e.tags.highway || "") && e.geometry && e.geometry.length > 1) { out.p.push([e.tags.highway, flat(e.geometry)]); return; }
     const lk = (e.type === "way" || e.type === "relation") && !(e.tags && (e.tags.building || e.tags.highway)) ? landKind(e.tags) : null;
     if (lk) {
       if (e.type === "way" && e.geometry && e.geometry.length > 3) out.a.push([lk, flat(e.geometry)]);
@@ -103,7 +112,7 @@ function tagsOf(t) { if (!t) return null; const o = {}; let any = false; KEEP.fo
       if (e.tags.building === "roof" || !e.geometry) return;
       const g = []; e.geometry.forEach(p => { g.push(r5(p.lat), r5(p.lon)); });
       out.b.push([e.id, parseFloat(e.tags["building:levels"]) || 0, g]);
-    } else if (e.type === "way" && e.tags && e.tags.highway) out.w.push([e.id, e.nodes, tagsOf(e.tags)]);
+    } else if (e.type === "way" && e.tags && e.tags.highway && e.nodes) out.w.push([e.id, e.nodes, tagsOf(e.tags)]);
   });
   // Hills: the ground's height every 120 m as far out as the roads (riktig.js H_STEP and heights()),
   // 100 points a call, one at a time; Open-Meteo counts such a call as 10 of its 600 a minute, so on

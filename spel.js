@@ -10,8 +10,8 @@
     grass: "#709c54", grassDark: "#5f8a46", walk: "#c6c2b8", curb: "#aaa69c", asph: "#4c5056", paint: "#f4f4ee",
     red: "#e03832", blue: "#286ee0", yellow: "#f8c628", silver: "#b0b4ba", grey: "#787c82", white: "#eceef0",
     green: "#2e9660", orange: "#ffa61e", glass: "#303a4a", tree: "#3f6e30", treeLight: "#4f8a3c",
-    houses: ["#b9876a", "#d8c9a8", "#9fb0bf", "#c9a0a0", "#e2dccb", "#a8b59a", "#8c97a6"],
-    roofs: ["#7d4a3a", "#5b5f66", "#8a5a44", "#4f5560"]
+    houses: ["#9c3b32", "#d9be78", "#e0dbd0", "#a85d46", "#8c9ea8", "#cbb99f", "#e6e3da", "#9aa893"],
+    roofs: ["#7a3f30", "#4b5058", "#8f4e37", "#3f454e", "#634036"]
   };
   var HW = 3.5;            // half width of a two-lane road; a lane is 3.5 m
   var RC = 6;              // corner radius at junctions
@@ -312,8 +312,8 @@
   }
   function hideMapHouses(A, pts) {
     pts.forEach(function (q) {
-      mapHousesNear(A, q.x, q.y, 8).forEach(function (h) { if (nearHouse(h, q, 4.4)) { h.hide = true; A.hideVer = (A.hideVer || 0) + 1; } });
-      mapTreesNear(A, q.x, q.y, 8).forEach(function (t) { if (Math.hypot(t.x - q.x, t.y - q.y) < t.r + 3.8) t.hide = true; });
+      mapHousesNear(A, q.x, q.y, 7).forEach(function (h) { if (nearHouse(h, q, 3.3)) { h.hide = true; A.hideVer = (A.hideVer || 0) + 1; } });
+      mapTreesNear(A, q.x, q.y, 7).forEach(function (t) { if (Math.hypot(t.x - q.x, t.y - q.y) < t.r + 3.0) t.hide = true; });
     });
   }
   // Street segments by 60 m square, for asking quickly whether a spot is on a street.
@@ -337,27 +337,35 @@
       return Math.hypot(s.a.x + dx * f - x, s.a.y + dy * f - y) < s.w + m;
     });
   }
+  function pickSpecies(r, forestBias) {
+    var v = r();
+    if (forestBias) return v < 0.48 ? "spruce" : v < 0.72 ? "pine" : v < 0.86 ? "birch" : "leaf";
+    return v < 0.14 ? "spruce" : v < 0.26 ? "pine" : v < 0.56 ? "birch" : "leaf";
+  }
   function cellTrees(A, k) {
     var T = A.trees || (A.trees = {});
     if (T[k]) return T[k];
     var out = T[k] = [];
     (A.grid[k] || []).forEach(function (h) {
-      var r = rng(h.id % 100000 + 7), n = r() < 0.15 ? 0 : r() < 0.35 ? 1 : r() < 0.6 ? 2 : r() < 0.85 ? 3 : 4, rad = 0;
+      var r = rng(h.id % 100000 + 7), rad = 0;
       h.pts.forEach(function (q) { rad = Math.max(rad, Math.hypot(q.x - h.cx, q.y - h.cy)); });
-      if (rad > 25) return;   // big buildings: no garden
+      if (rad > 48) return;
+      var n = rad > 25 ? (r() < 0.3 ? 1 : r() < 0.7 ? 2 : 3) : (r() < 0.1 ? 0 : r() < 0.3 ? 1 : r() < 0.55 ? 2 : r() < 0.82 ? 3 : 4);
       for (var i = 0; i < n; i++) {
-        var ang = r() * Math.PI * 2, d = rad + 2.5 + r() * 9, t = { x: h.cx + Math.cos(ang) * d, y: h.cy + Math.sin(ang) * d, r: 1.6 + r() * 1.6, id: h.id * 3 + i };
-        if (onStreet(A, t.x, t.y, t.r + 0.5)) continue;
-        if (mapHousesNear(A, t.x, t.y, 20, true).some(function (o) { return nearHouse(o, t, t.r * 0.7); })) continue;
+        var ang = r() * Math.PI * 2, d = rad + 2.5 + r() * 9, kind = pickSpecies(r, false);
+        var t = { x: h.cx + Math.cos(ang) * d, y: h.cy + Math.sin(ang) * d, r: 1.7 + r() * 1.6, kind: kind, sp: kind === "spruce", id: h.id * 3 + i };
+        if (onStreet(A, t.x, t.y, t.r + 0.4)) continue;
+        if (mapHousesNear(A, t.x, t.y, 20, true).some(function (o) { return nearHouse(o, t, t.r * 0.65); })) continue;
         out.push(t);
       }
     });
     forestTrees(A, k, out);
     // The map's own trees, where it has them (street trees, tree rows, single trees in yards).
     ((A.treeGrid || {})[k] || []).forEach(function (q) {
-      var r = rng(q.id + 11), t = { x: q.x, y: q.y, r: 1.8 + r() * 1.4, sp: r() < 0.2, id: 900000 + q.id };
-      if (onStreet(A, t.x, t.y, 0.3)) return;
-      if (mapHousesNear(A, t.x, t.y, 20, true).some(function (o) { return nearHouse(o, t, 0.5); })) return;
+      var r = rng(q.id + 11), kind = pickSpecies(r, false);
+      var t = { x: q.x, y: q.y, r: 1.9 + r() * 1.4, kind: kind, sp: kind === "spruce", id: 900000 + q.id };
+      if (onStreet(A, t.x, t.y, 0.25)) return;
+      if (mapHousesNear(A, t.x, t.y, 20, true).some(function (o) { return nearHouse(o, t, 0.4); })) return;
       out.push(t);
     });
     return out;
@@ -369,7 +377,7 @@
     return c;
   }
   function landsNear(A, x0, y0, x1, y1) { return (A.lands || []).filter(function (l) { return l.bb[2] > x0 && l.bb[0] < x1 && l.bb[3] > y0 && l.bb[1] < y1; }); }
-  var LAND = { ind: "#9ea28c", forest: "#55803f", scrub: "#6b9150", park: "#80b060", field: "#b3bd73", parking: "#6c7077", water: "#4f86b0", pitch: "#5da94a" };
+  var LAND = { ind: "#9a9e8b", forest: "#4e763a", scrub: "#64894b", park: "#79a85b", field: "#b6bd74", parking: "#646970", water: "#437ca8", pitch: "#58a346" };
   function drawLands(A, x, y, r) {
     var ls = landsNear(A, x - r, y - r, x + r, y + r);
     ["ind", "field", "park", "scrub", "forest", "parking", "water", "pitch"].forEach(function (k) {
@@ -378,32 +386,34 @@
         ctx.beginPath(); l.pts.forEach(function (q, i) { if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); }); ctx.closePath();
         ctx.fillStyle = LAND[k]; ctx.fill();
         if (k === "pitch") { ctx.strokeStyle = "rgba(255,255,255,0.8)"; ctx.lineWidth = 0.35; ctx.stroke(); }
+        if (k === "parking") { ctx.strokeStyle = "rgba(255,255,255,0.22)"; ctx.lineWidth = 0.3; ctx.stroke(); }
       });
     });
   }
   // Trees in forests, scrub and parks: on a loose grid inside the area, never on a street or in a house;
-  // and now and then one on plain grass.
+  // and scattered Swedish trees on verges, lawns and between blocks.
   function forestTrees(A, k, out) {
     var xy = k.split(",").map(Number), x0 = xy[0] * 60, y0 = xy[1] * 60;
     var all = landsNear(A, x0, y0, x0 + 60, y0 + 60), ls = all.filter(function (l) { return l.k === "forest" || l.k === "scrub" || l.k === "park"; });
     var r = rng(xy[0] * 7919 + xy[1] * 104729 + 3);
-    // Grass the map says nothing about (verges, yards, between blocks): now and then a tree, well off the streets.
-    for (var sx = 0; sx < 60; sx += 20) for (var sy = 0; sy < 60; sy += 20) {
-      if (r() > 0.22) continue;
-      var st = { x: x0 + sx + r() * 18, y: y0 + sy + r() * 18, r: 1.7 + r() * 1.5, sp: r() < 0.3, id: Math.floor(r() * 1e6) };
-      if (all.some(function (q) { return inPoly(q.pts, st.x, st.y); }) || onStreet(A, st.x, st.y, st.r + 3)) continue;
-      if (mapHousesNear(A, st.x, st.y, 20, true).some(function (o) { return nearHouse(o, st, st.r + 1); })) continue;
+    // Grass the map says nothing about (verges, yards, between blocks): trees well off the streets.
+    for (var sx = 0; sx < 60; sx += 15) for (var sy = 0; sy < 60; sy += 15) {
+      if (r() > 0.34) continue;
+      var skind = pickSpecies(r, false);
+      var st = { x: x0 + sx + r() * 14, y: y0 + sy + r() * 14, r: 1.7 + r() * 1.6, kind: skind, sp: skind === "spruce", id: Math.floor(r() * 1e6) };
+      if (all.some(function (q) { return inPoly(q.pts, st.x, st.y); }) || onStreet(A, st.x, st.y, st.r + 2.4)) continue;
+      if (mapHousesNear(A, st.x, st.y, 20, true).some(function (o) { return nearHouse(o, st, st.r + 0.8); })) continue;
       out.push(st);
     }
     if (!ls.length) return;
-    for (var gx = 0; gx < 60; gx += 10) for (var gy = 0; gy < 60; gy += 10) {
-      var t = { x: x0 + gx + r() * 8, y: y0 + gy + r() * 8, r: 1.8 + r() * 1.6, sp: r() < 0.6, id: Math.floor(r() * 1e6) };
-      // Forest, scrub, and the odd tree in a park (a park or lawn is mostly open grass).
-      var l = ls.find(function (q) { return inPoly(q.pts, t.x, t.y) && q.k !== "park"; }) || ls.find(function (q) { return inPoly(q.pts, t.x, t.y); });
-      if (!l || (l.k === "scrub" && r() < 0.5) || (l.k === "park" && r() < 0.88)) continue;
-      if (l.k === "park") t.sp = r() < 0.25;
-      if (onStreet(A, t.x, t.y, t.r)) continue;
-      if (mapHousesNear(A, t.x, t.y, 20, true).some(function (o) { return nearHouse(o, t, t.r * 0.6); })) continue;
+    for (var gx = 0; gx < 60; gx += 9) for (var gy = 0; gy < 60; gy += 9) {
+      var tx = x0 + gx + r() * 8, ty = y0 + gy + r() * 8;
+      var l = ls.find(function (q) { return inPoly(q.pts, tx, ty) && q.k !== "park"; }) || ls.find(function (q) { return inPoly(q.pts, tx, ty); });
+      if (!l || (l.k === "scrub" && r() < 0.45) || (l.k === "park" && r() < 0.7)) continue;
+      var tkind = pickSpecies(r, l.k === "forest");
+      var t = { x: tx, y: ty, r: 1.8 + r() * 1.7, kind: tkind, sp: tkind === "spruce", id: Math.floor(r() * 1e6) };
+      if (onStreet(A, t.x, t.y, t.r * 0.8)) continue;
+      if (mapHousesNear(A, t.x, t.y, 20, true).some(function (o) { return nearHouse(o, t, t.r * 0.55); })) continue;
       out.push(t);
     }
   }
@@ -413,10 +423,68 @@
       for (var gy = Math.floor((y - r) / 60); gy <= Math.floor((y + r) / 60); gy++) cellTrees(A, gx + "," + gy).forEach(function (t) { out.push(t); });
     return out;
   }
+  // Parked cars placed neatly inside real parking lots so car parks look alive in 2D and 3D.
+  var PARK_COLS = ["#d8dce2", "#3a404a", "#2b5c9e", "#9e3333", "#6d747e", "#2d6a4f", "#c99b3b", "#1f2328"];
+  function cellParked(A, k) {
+    var P = A.parked || (A.parked = {});
+    if (P[k]) return P[k];
+    var out = P[k] = [];
+    var xy = k.split(",").map(Number), x0 = xy[0] * 60, y0 = xy[1] * 60;
+    var lots = landsNear(A, x0, y0, x0 + 60, y0 + 60).filter(function (l) { return l.k === "parking"; });
+    if (!lots.length) return out;
+    var r = rng(xy[0] * 3571 + xy[1] * 104729 + 19);
+    lots.forEach(function (lot) {
+      var bestL = 0, ang = 0;
+      for (var i = 1; i < lot.pts.length; i++) {
+        var dx = lot.pts[i].x - lot.pts[i - 1].x, dy = lot.pts[i].y - lot.pts[i - 1].y, l = Math.hypot(dx, dy);
+        if (l > bestL) { bestL = l; ang = headingOf(dx, dy); }
+      }
+      var ca = Math.cos(ang), sa = Math.sin(ang);
+      for (var gx = x0 + 4; gx < x0 + 60; gx += 7.5) for (var gy = y0 + 4; gy < y0 + 60; gy += 7.5) {
+        if (r() > 0.42) continue;
+        var px = gx + (r() - 0.5) * 1.4, py = gy + (r() - 0.5) * 1.4;
+        if (!inPoly(lot.pts, px, py)) continue;
+        if (!inPoly(lot.pts, px + sa * 2.2, py - ca * 2.2) || !inPoly(lot.pts, px - sa * 2.2, py + ca * 2.2)) continue;
+        if (onStreet(A, px, py, 2.5)) continue;
+        if (mapHousesNear(A, px, py, 16, true).some(function (o) { return nearHouse(o, { x: px, y: py }, 2.6); })) continue;
+        out.push({ x: px, y: py, a: ang + (r() < 0.5 ? 0 : Math.PI), color: PARK_COLS[Math.floor(r() * PARK_COLS.length)], id: Math.floor(r() * 1e6) });
+      }
+    });
+    return out;
+  }
+  function mapParkedNear(A, x, y, r) {
+    var out = [];
+    for (var gx = Math.floor((x - r) / 60); gx <= Math.floor((x + r) / 60); gx++)
+      for (var gy = Math.floor((y - r) / 60); gy <= Math.floor((y + r) / 60); gy++) cellParked(A, gx + "," + gy).forEach(function (c) { out.push(c); });
+    return out;
+  }
   function drawMap(x, y, r, all, part) {
     var A = mapArea();
     if (!A) return;
-    if (!part || part === "ground") drawLands(A, x, y, r);
+    if (!part || part === "ground") {
+      drawLands(A, x, y, r);
+      if (A.paths && A.paths.length) {
+        ctx.lineCap = "round"; ctx.lineJoin = "round";
+        A.paths.forEach(function (p) {
+          if (p.bb[2] < x - r || p.bb[0] > x + r || p.bb[3] < y - r || p.bb[1] > y + r) return;
+          ctx.strokeStyle = p.k === "cycleway" ? "#7a5b54" : "#b8b3a6";
+          ctx.lineWidth = p.k === "cycleway" ? 2.4 : 1.7;
+          ctx.beginPath(); p.pts.forEach(function (q, i) { if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); }); ctx.stroke();
+        });
+      }
+      if (A.rails && A.rails.length) {
+        ctx.lineCap = "butt"; ctx.lineJoin = "round";
+        A.rails.forEach(function (rl) {
+          if (rl.bb[2] < x - r || rl.bb[0] > x + r || rl.bb[3] < y - r || rl.bb[1] > y + r) return;
+          ctx.strokeStyle = "#8a8074"; ctx.lineWidth = 4.2;
+          ctx.beginPath(); rl.pts.forEach(function (q, i) { if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); }); ctx.stroke();
+          ctx.strokeStyle = "#3c3f44"; ctx.lineWidth = 1.6;
+          ctx.beginPath(); rl.pts.forEach(function (q, i) { if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); }); ctx.stroke();
+          ctx.strokeStyle = "#8a8074"; ctx.lineWidth = 1.0;
+          ctx.beginPath(); rl.pts.forEach(function (q, i) { if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); }); ctx.stroke();
+        });
+      }
+    }
     var es = part === "things" ? [] : mapEdgesNear(A, x, y, r, all);
     ctx.lineCap = "round"; ctx.lineJoin = "round";
     [[COL.walk, 1], [COL.asph, 0]].forEach(function (pass) {
@@ -430,6 +498,15 @@
     });
     ctx.lineCap = "butt"; ctx.lineJoin = "miter";
     if (part && part !== "things") return;
+    if (!store.view3d || all) {
+      mapParkedNear(A, x, y, r).forEach(function (c) {
+        ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.a);
+        ctx.fillStyle = "rgba(0,0,0,0.22)"; ctx.fillRect(-0.82, -2.05, 1.85, 4.3);
+        ctx.fillStyle = c.color; rr(-0.9, -2.1, 1.8, 4.2, 0.45); ctx.fill();
+        ctx.fillStyle = COL.glass; ctx.fillRect(-0.7, -0.95, 1.4, 1.6);
+        ctx.restore();
+      });
+    }
     var path = function (h, dx, dy, k) {
       ctx.beginPath();
       h.pts.forEach(function (q, i) { var px = h.cx + (q.x - h.cx) * k + dx, py = h.cy + (q.y - h.cy) * k + dy; if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); });
@@ -444,7 +521,9 @@
     });
     mapTreesNear(A, x, y, r).forEach(function (t) {
       if (t.hide && !all) return;
-      disc("rgba(0,0,0,0.18)", t.x + 0.5, t.y + 0.7, t.r); disc(t.sp ? "#2f5a34" : COL.tree, t.x, t.y, t.r); disc(t.sp ? "#3d6e40" : COL.treeLight, t.x - t.r * 0.25, t.y - t.r * 0.25, t.r * 0.55);
+      var c1 = t.kind === "spruce" ? "#294f2e" : t.kind === "pine" ? "#355e36" : t.kind === "birch" ? "#548a42" : COL.tree;
+      var c2 = t.kind === "spruce" ? "#38683b" : t.kind === "pine" ? "#457544" : t.kind === "birch" ? "#72ad58" : COL.treeLight;
+      disc("rgba(0,0,0,0.18)", t.x + 0.5, t.y + 0.7, t.r); disc(c1, t.x, t.y, t.r); disc(c2, t.x - t.r * 0.25, t.y - t.r * 0.25, t.r * 0.55);
     });
   }
   // Houses from the map, and trees where there is room.
@@ -3875,7 +3954,7 @@
     run: function (dt, n) { for (var i = 0; i < n && G && !G.over; i++) update(dt); },
     draw: function () { draw(); },
     api: { paint: paintGround, npcPose: npcPose, lightFor: lightFor, toG: toG, rot: rot, signImg: signImg, angDiff: angDiff,
-      barrierDown: barrierDown, hAt: hAt, mapArea: mapArea, roadWidth: mapRoadWidth, walkWidth: mapWalk, housesNear: mapHousesNear, treesNear: mapTreesNear, roundPath: function (pc, k) { var ex = pc.exitAt[k - 1]; return polyG(pc.C, roundLocal(270, ex.th, ex.a, 0, 30, pc.g)); }, turnPath: function (pc, dir) { return polyG(pc.C, myPath(pc, dir, pc.st.jx ? pickArm(pc, dir) : -1)); }, JH: JH, HW: HW, RB: RB, COL: COL } };
+      barrierDown: barrierDown, hAt: hAt, mapArea: mapArea, roadWidth: mapRoadWidth, walkWidth: mapWalk, housesNear: mapHousesNear, treesNear: mapTreesNear, parkedNear: mapParkedNear, roundPath: function (pc, k) { var ex = pc.exitAt[k - 1]; return polyG(pc.C, roundLocal(270, ex.th, ex.a, 0, 30, pc.g)); }, turnPath: function (pc, dir) { return polyG(pc.C, myPath(pc, dir, pc.st.jx ? pickArm(pc, dir) : -1)); }, JH: JH, HW: HW, RB: RB, COL: COL } };
 
   buildMenu();
   show("menu");
