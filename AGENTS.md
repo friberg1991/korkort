@@ -12,7 +12,8 @@ The owner works on this app with more than one AI, one at a time. Before any edi
 While working and finishing:
 
 * **One agent at a time.** Never work while another AI session is open on this folder.
-* Commits carry the owner's name (already set in git); no AI name or trailer in a commit.
+* Commits carry the owner's name, `Friberg1991 <Friberg1991@users.noreply.github.com>`: set it
+  with `git config user.name` and `user.email` in your copy if it is not; no AI name or trailer.
 * Publish the way `HANDOFF.md` says, as soon as the work is done and checked; never leave
   uncommitted work behind, since the next agent starts from what is committed.
 * **Sign your work:** add a dated line to `HANDOFF.md` saying what changed, starting with your
