@@ -76,7 +76,7 @@
     beam = new T.SpotLight(0xfff2d6, 0, 70, 0.5, 0.55, 1.1); beam.position.set(0.36, -0.8, -3.5);
     beam.target.position.set(0.36, -1.2, -25); rig.add(beam); rig.add(beam.target);
     buildSkyline();
-    grass = mesh(new T.PlaneGeometry(3000, 3000, 200, 200), mat(0x709c54), 0, -0.4, 0);   // well below the road: the mirrors' depth is coarse
+    grass = mesh(new T.PlaneGeometry(3000, 3000, 200, 200), mat(0x709c54), 0, -0.45, 0);   // well below the road: the mirrors' depth is coarse
     grass.rotation.x = -Math.PI / 2; scene.add(grass);
     groundCv = document.createElement("canvas"); groundCv.width = groundCv.height = GROUND_PX;
     gctx = groundCv.getContext("2d");
@@ -483,24 +483,24 @@
   var mapPieces = 0, G3 = null;
   function buildMapRoads(api, A, p) {
     if (mapRoads) mapRoads.forEach(drop);
-    var walk = [], asph = [], cyc = [], foot = [], rbal = [], rail = [], r = MAP_R + 150, drv = {};
-    G3.course.pieces.forEach(function (pc) { (pc.st.edges || []).forEach(function (i) { drv[i] = true; }); });
-    mapPieces = G3.course.pieces.length;
+    var walk = [], asph = [], cyc = [], foot = [], rbal = [], rail = [], r = MAP_R + 150;
+    // Draw every map road (including the driven one) below the opaque painted ground plane (y = 0),
+    // so the road ahead continues seamlessly out to 500 m instead of cutting off into grass at ~100 m.
     A.edges.concat(A.lines || []).forEach(function (e) {
-      if (e.i != null && drv[e.i]) return;
       var P = e.dpts || e.pts;   // as the map has it: a roundabout's ring, and the roads ending at it
       if (!P.some(function (q) { return Math.abs(q.x - p.x) < r && Math.abs(q.y - p.y) < r; })) return;
-      var w = api.roadWidth(e);
-      ribbon(walk, P, w + api.walkWidth(e), -0.07); ribbon(asph, P, w, -0.035);
+      var w = api.roadWidth(e), wk = api.walkWidth(e);
+      if (wk > 0) ribbon(walk, P, w + wk, -0.19);
+      ribbon(asph, P, w, -0.14);
     });
     (A.paths || []).forEach(function (pt) {
       if (pt.bb[2] < p.x - r || pt.bb[0] > p.x + r || pt.bb[3] < p.y - r || pt.bb[1] > p.y + r) return;
-      if (pt.k === "cycleway") ribbon(cyc, pt.pts, 2.4, -0.05);
-      else ribbon(foot, pt.pts, 1.7, -0.055);
+      if (pt.k === "cycleway") ribbon(cyc, pt.pts, 2.4, -0.16);
+      else ribbon(foot, pt.pts, 1.7, -0.17);
     });
     (A.rails || []).forEach(function (rl) {
       if (rl.bb[2] < p.x - r || rl.bb[0] > p.x + r || rl.bb[3] < p.y - r || rl.bb[1] > p.y + r) return;
-      ribbon(rbal, rl.pts, 4.2, -0.06); ribbon(rail, rl.pts, 1.6, -0.045);
+      ribbon(rbal, rl.pts, 4.2, -0.18); ribbon(rail, rl.pts, 1.6, -0.15);
     });
     mapRoads = [flatMesh(walk, api.COL.walk), flatMesh(asph, api.COL.asph)];
     if (cyc.length) mapRoads.push(flatMesh(cyc, "#7a5b54"));
@@ -697,10 +697,12 @@
   function updateMap(api, G) {
     var A = api.mapArea(), p = G.p;
     if (!A) return;
-    if (G.t - mapT < 0.5 && G.t >= mapT) return;
+    var piecesChanged = G.course.pieces.length !== mapPieces;
+    if (!piecesChanged && G.t - mapT < 0.5 && G.t >= mapT) return;
     mapT = G.t;
+    mapPieces = G.course.pieces.length;
     G3 = G;
-    if (!mapAt || Math.hypot(p.x - mapAt.x, p.y - mapAt.y) > 150 || G.course.pieces.length !== mapPieces) buildMapRoads(api, A, p);
+    if (!mapAt || Math.hypot(p.x - mapAt.x, p.y - mapAt.y) > 150) buildMapRoads(api, A, p);
     var t0x = Math.floor((p.x - MAP_R) / TILE), t1x = Math.floor((p.x + MAP_R) / TILE), t0y = Math.floor((p.y - MAP_R) / TILE), t1y = Math.floor((p.y + MAP_R) / TILE);
     for (var tx = t0x; tx <= t1x; tx++) for (var ty = t0y; ty <= t1y; ty++) {
       var cx = (tx + 0.5) * TILE, cy = (ty + 0.5) * TILE;

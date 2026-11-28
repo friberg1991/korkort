@@ -462,7 +462,7 @@
     return { hs: hs, end: v, kind: kind, line: line(pts) };
   }
   function straightTo(pts, v) {
-    var D = Math.max(9, Math.min(120, v.rr)) + 45;   // past rbGeom's arm, so the cut is on the straight
+    var D = Math.max(9, Math.min(120, v.rr)) + 20;   // just past rbGeom's arm, keeping real curves outside
     for (var i = pts.length - 2; i > 0; i--) if (Math.hypot(pts[i].x - v.x, pts[i].y - v.y) >= D) break;
     return pts.slice(0, i + 1).concat([pts[pts.length - 1]]);
   }
@@ -484,9 +484,11 @@
   }
   // A roundabout's size in the game: the ring the cars drive on (the map's ring line is its middle), and how far
   // from the middle the roads in and out start. A mini roundabout gets the game's usual size.
-  function rbGeom(v, std) {
+  function rbGeom(v, std, maxArm) {
     var path = v && v.rr ? Math.max(9, Math.min(120, v.rr)) : 10.75;   // up to the very big ones, like Årbyrondellen
-    return { path: Math.round(path * 10) / 10, arm: Math.max(std, Math.round(path + 3.25 + 22)) };
+    var minArm = Math.ceil(path + 3.25 + 3.2), want = Math.max(Math.min(std, 25), Math.round(path + 3.25 + 11));
+    var arm = maxArm != null ? Math.max(minArm, Math.min(want, Math.floor(maxArm))) : want;
+    return { path: Math.round(path * 10) / 10, arm: arm };
   }
   // The game's ways: at a junction 0 ahead, 1 right, -1 left; in a roundabout exit 1 right, 2 ahead, 3 left.
   function jsec(rel) { var d = rel / DEG; return Math.abs(d) <= 50 ? 0 : d > 50 && d <= 165 ? 1 : d < -50 && d >= -165 ? -1 : null; }
@@ -624,8 +626,8 @@
   function edgesOf(ln, W) {
     if (ln.my === 2 && ln.opp) return { r: 5.25, l: -1.75 - 3.5 * ln.opp };
     if (ln.my === 2) return { r: 1.75, l: -5.25 };
-    if (ln.opp === 0) return { r: Math.max(1.75, W / 2 - 0.5), l: -Math.max(2.75, W / 2 + 0.5) };
-    return { r: Math.max(1.55, W / 2 - 1.75), l: -1.75 - Math.max(3.3, W / 2) };
+    if (ln.opp === 0) return { r: Math.max(1.55, W / 2 - 1.25), l: -1.75 - Math.max(2.55, W / 2 - 0.5) };
+    return { r: Math.max(1.55, W / 2 - 1.75), l: -1.75 - Math.max(3.0, W / 2) };
   }
   function nameOf(t) { return t.name || (t.ref ? "Väg " + t.ref.split(";")[0] : ""); }
   function snap(v) { return v === WALK ? WALK : Math.max(20, Math.min(110, Math.round(v / 10) * 10)); }
@@ -713,7 +715,7 @@
   // Whether a road can join pose P to socket E: E far enough ahead, both ends turned less than 70 degrees.
   function socketsFit(P, E) {
     var dx = E.x - P.x, dy = E.y - P.y, d = Math.hypot(dx, dy), h = headingOf(dx, dy);
-    return d >= 3 && Math.abs(angDiff(h, P.a)) < 80 * DEG && Math.abs(angDiff(E.a, h)) < 80 * DEG;
+    return d >= 2 && Math.abs(angDiff(h, P.a)) < 85 * DEG && Math.abs(angDiff(E.a, h)) < 85 * DEG;
   }
   // A smooth curve from pose P to pose E (a cubic Hermite spline), a point every metre.
   function hermite(P, E) {
@@ -725,16 +727,42 @@
     }
     return out;
   }
+  // Gently smooth interior points so tight OSM corners or short blends never fold over themselves.
+  function smoothPts(Q) {
+    if (Q.length < 4) return Q;
+    var cur = Q.map(function (p) { return { x: p.x, y: p.y }; });
+    for (var pass = 0; pass < 4; pass++) {
+      var next = [cur[0]];
+      for (var i = 1; i < cur.length - 1; i++) {
+        var a = cur[i - 1], b = cur[i], c = cur[i + 1];
+        var h1 = headingOf(b.x - a.x, b.y - a.y), h2 = headingOf(c.x - b.x, c.y - b.y);
+        var kink = Math.abs(angDiff(h2, h1));
+        var w = kink > 0.25 ? 0.45 : kink > 0.1 ? 0.3 : 0.15;
+        next.push({ x: b.x * (1 - w) + (a.x + c.x) * 0.5 * w, y: b.y * (1 - w) + (a.y + c.y) * 0.5 * w });
+      }
+      next.push(cur[cur.length - 1]);
+      cur = next;
+    }
+    return cur;
+  }
   function legSteps(run, leg, startKind, offset, P) {
     var cutS = startKind === "junction" ? run.jh : startKind === "round" ? run.lastArm || run.rbArm : offset || 0;
     // A junction too close for the game's junction to fit before it is driven straight through as part
-    // of the road (when the way goes straight or bends gently), so closely spaced split intersections stay smooth.
+    // of the road, so closely spaced split intersections stay smooth and never drift off the map.
     for (var guard = 0; leg.kind === "junction" && leg.line.len - cutS - run.jh < 14 && guard < 6; guard++) {
-      var ch0 = chooseFor(run, armsAt(leg.end, leg.hs[leg.hs.length - 1]), jsec);
-      if (!ch0 || (ch0.s !== 0 && Math.abs(ch0.a.rel) > 35 * DEG)) break;
+      var a0 = armsAt(leg.end, leg.hs[leg.hs.length - 1]), ch0 = chooseFor(run, a0, jsec);
+      var tight = leg.line.len - cutS - run.jh < 4;
+      if (!ch0 || (!tight && ch0.s !== 0 && Math.abs(ch0.a.rel) > 35 * DEG)) {
+        if (!tight) break;
+        var str = a0.filter(function (x) { return x.ok && Math.abs(x.rel) <= 65 * DEG; })
+          .sort(function (x, y) { return Math.abs(x.rel) - Math.abs(y.rel); })[0];
+        if (!str) break;
+        ch0 = { a: str, s: 0 };
+      }
       leg = joinLegs(leg, legFrom(ch0.a.h));
     }
-    var cutE = leg.kind === "junction" ? run.jh : leg.kind === "round" ? rbGeom(leg.end, run.rbArm).arm : run.rbArm;   // a dead end gets a turning circle
+    var G_END = leg.kind === "round" ? rbGeom(leg.end, run.rbArm, leg.line.len - cutS - 6) : null;
+    var cutE = leg.kind === "junction" ? run.jh : G_END ? G_END.arm : run.rbArm;   // a dead end gets a turning circle
     var Lr = leg.line.len - cutS - cutE, len, n, rel = [0], i, start = null, exact = null;
     // The socket the road ends in, as in Euro Truck Simulator: a junction or roundabout sits on its real
     // place and points the real way in, and the road is bent to meet it exactly, so nothing drifts from
@@ -744,32 +772,42 @@
       var hin = inHeading(leg.hs[leg.hs.length - 1]), V = leg.end;
       E = { x: V.x + 1.75 * Math.cos(hin) - cutE * Math.sin(hin), y: V.y + 1.75 * Math.sin(hin) + cutE * Math.cos(hin), a: hin };
     }
-    if (Lr >= 12 || (E && P && socketsFit(P, E))) {
+    var canJoin = E && P && (socketsFit(P, E) || (Lr < 12 && Math.hypot(E.x - P.x, E.y - P.y) >= 0.5 && Math.abs(angDiff(headingOf(E.x - P.x, E.y - P.y), P.a)) < 105 * DEG));
+    if (Lr >= 12 || canJoin) {
       // The real road's right lane, every metre, its heading taken across 12 m so a corner becomes a curve.
       // The game's road starts where the game is (P) and ends in the socket (E): over the first and last
       // 45 m the real lane is turned and moved onto them, in between it is the real lane itself.
       var Q = [], R0 = null, h0 = 0, da = 0, Lq = Math.max(Lr, 0), RE = null, dae = 0;
-      if (E && Lr > 0) {
+      if (E && Lr >= 12) {
         var ta = pointAt(leg.line, cutS + Lr - 6), tb = pointAt(leg.line, cutS + Lr + 6), tq = pointAt(leg.line, cutS + Lr), the = headingOf(tb.x - ta.x, tb.y - ta.y);
         RE = { x: tq.x + Math.cos(the) * 1.75, y: tq.y + Math.sin(the) * 1.75 }; dae = angDiff(E.a, the);
       }
-      for (var w = 0; w <= Lq; w += 1) {
-        var t = cutS + w, a = pointAt(leg.line, t - 6), b = pointAt(leg.line, t + 6), q = pointAt(leg.line, t);
-        var hd = headingOf(b.x - a.x, b.y - a.y), r = { x: q.x + Math.cos(hd) * 1.75, y: q.y + Math.sin(hd) * 1.75 }, o = r;
-        if (!R0) { R0 = r; h0 = hd; da = P ? angDiff(P.a, hd) : 0; start = { x: r.x, y: r.y, a: hd }; }
-        if (P) {
-          var f = Math.min(1, w / Math.max(1, Math.min(Lq, 45))), g = 1 - f * f * (3 - 2 * f), c = Math.cos(da), sn = Math.sin(da), vx = r.x - R0.x, vy = r.y - R0.y;
-          o = { x: (P.x + vx * c - vy * sn) * g + r.x * (1 - g), y: (P.y + vx * sn + vy * c) * g + r.y * (1 - g) };
+      if (Lr >= 12) {
+        for (var w = 0; w <= Lq + 0.001; w += 1) {
+          var ww = Math.min(w, Lq);
+          var t = cutS + ww, a = pointAt(leg.line, t - 6), b = pointAt(leg.line, t + 6), q = pointAt(leg.line, t);
+          var hd = headingOf(b.x - a.x, b.y - a.y), r = { x: q.x + Math.cos(hd) * 1.75, y: q.y + Math.sin(hd) * 1.75 }, o = r;
+          if (!R0) { R0 = r; h0 = hd; da = P ? angDiff(P.a, hd) : 0; start = { x: r.x, y: r.y, a: hd }; }
+          if (P) {
+            var f = Math.min(1, ww / Math.max(1, Math.min(Lq, 45))), g = 1 - f * f * (3 - 2 * f), c = Math.cos(da), sn = Math.sin(da), vx = r.x - R0.x, vy = r.y - R0.y;
+            o = { x: (P.x + vx * c - vy * sn) * g + r.x * (1 - g), y: (P.y + vx * sn + vy * c) * g + r.y * (1 - g) };
+          }
+          if (RE) {
+            var fe = Math.min(1, Math.max(0, (ww - Lq + Math.min(Lq, 45)) / Math.max(1, Math.min(Lq, 45)))), ge = fe * fe * (3 - 2 * fe);
+            var ce = Math.cos(dae), se = Math.sin(dae), ux = r.x - RE.x, uy = r.y - RE.y;
+            o = { x: o.x * (1 - ge) + (E.x + ux * ce - uy * se) * ge, y: o.y * (1 - ge) + (E.y + ux * se + uy * ce) * ge };
+          }
+          Q.push(o);
+          if (w < Lq && w + 1 > Lq && Lq - w > 0.05) w = Lq - 1;
         }
-        if (RE) {
-          var fe = Math.min(1, Math.max(0, (w - Lq + Math.min(Lq, 45)) / Math.max(1, Math.min(Lq, 45)))), ge = fe * fe * (3 - 2 * fe);
-          var ce = Math.cos(dae), se = Math.sin(dae), ux = r.x - RE.x, uy = r.y - RE.y;
-          o = { x: o.x * (1 - ge) + (E.x + ux * ce - uy * se) * ge, y: o.y * (1 - ge) + (E.y + ux * se + uy * ce) * ge };
-        }
-        Q.push(o);
+        if (E) { Q[0] = P ? { x: P.x, y: P.y } : Q[0]; Q[Q.length - 1] = { x: E.x, y: E.y }; }
+        // If blending folded back on itself near an end, fall back to a clean Hermite spline between P and E.
+        var folded = Q.length > 2 && E && Math.abs(angDiff(headingOf(Q[Q.length - 1].x - Q[Q.length - 2].x, Q[Q.length - 1].y - Q[Q.length - 2].y), E.a)) > 75 * DEG;
+        if (folded && P && socketsFit(P, E)) Q = hermite(P, E);
+        else Q = smoothPts(Q);
+      } else {
+        Q = hermite(P, E);   // short stretch between two junctions/roundabouts: a clean curve between them
       }
-      if (E && P && !RE) Q = hermite(P, E);   // the real road is all inside the junctions: a plain curve between them
-      else if (E) { Q[0] = P ? { x: P.x, y: P.y } : Q[0]; Q[Q.length - 1] = { x: E.x, y: E.y }; }
       var QL = line(Q);
       n = Math.max(2, Math.round(QL.len / DW) + 1); len = (n - 1) * DW;
       var k = QL.len / len, prev = P ? P.a : h0;
@@ -894,7 +932,7 @@
     } else if (leg.kind === "round") {
       // The real roundabout: its exits where they really are, counted in the order they come
       // (anticlockwise, the first on the right), the way back last when the road in is two-way.
-      var arms2 = armsAt(leg.end, last), ch2 = chooseFor(run, arms2, rall), G2 = rbGeom(leg.end, run.rbArm);
+      var arms2 = armsAt(leg.end, last), ch2 = chooseFor(run, arms2, rall), G2 = G_END || rbGeom(leg.end, run.rbArm);
       var off = 30 * 10.75 / G2.path, aMin = -90 + 2 * off + 4;
       var exits = arms2.filter(function (a) { return a.ok; }).sort(function (x, y) { return y.rel - x.rel; });
       var back = okDir(H(last.e, !last.f));

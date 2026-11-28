@@ -16,7 +16,7 @@
   var HW = 3.5;            // half width of a two-lane road; a lane is 3.5 m
   var RC = 6;              // corner radius at junctions
   var JH = HW + RC;        // half size of a junction square
-  var ARM = 90;            // length drawn of a junction's side roads
+  var ARM = 135;           // length drawn of a junction's side roads
   var RB = { outer: 14, island: 7.5, path: 10.75, arm: 36 };  // roundabout
   var DEG = Math.PI / 180;
   var KMH = 3.6;
@@ -295,8 +295,12 @@
       ctx.beginPath(); ctx.moveTo(u, y1 + 0.3); ctx.lineTo(u + s * 0.7, y1 + 0.3); ctx.stroke(); head(u + s * 0.7, y1 + 0.3, s, 0);
     });
   }
-  // Pavement only along bigger streets; small residential streets have a narrow gravel edge.
-  function mapWalk(e) { return e.rank >= 2 ? 5.2 : 1.2; }
+  // Pavement only along bigger town streets; rural roads (60+) have none, small residential streets have a narrow gravel edge.
+  function mapWalk(e) {
+    var ms = parseInt((e.tags && e.tags.maxspeed) || "", 10) || 0;
+    if (e.rank >= 6 || ms >= 60) return 0;
+    return e.rank >= 2 ? 5.2 : 1.2;
+  }
   // Whether point q is inside house h, or closer to its walls than m.
   function nearHouse(h, q, m) {
     var P = h.pts, n = P.length, inside = false, i, j;
@@ -491,7 +495,9 @@
       if (part && (part === "ground") !== (pass[1] === 1)) return;
       ctx.strokeStyle = pass[0];
       es.forEach(function (e) {
-        ctx.lineWidth = mapRoadWidth(e) + pass[1] * mapWalk(e); ctx.beginPath();
+        var wk = mapWalk(e);
+        if (pass[1] && !wk) return;
+        ctx.lineWidth = mapRoadWidth(e) + pass[1] * wk; ctx.beginPath();
         (e.dpts || e.pts).forEach(function (q, i) { if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); });
         ctx.stroke();
       });
@@ -1374,12 +1380,19 @@
     if (p.blinkOffAt && G.t > p.blinkOffAt) { p.blink = 0; p.blinkOffAt = 0; }
     if (pend && pend.kind === "junction") manualJunction(pend);
     else if (pend && pend.kind === "round") manualRound(pend);
+    if (G.crashed) return;
     var pc = curPiece();
-    if (pc.kind === "round" && Math.hypot(p.x - pc.C.x, p.y - pc.C.y) < pc.g.island + 0.45) return crash("Du körde upp på mitten av cirkulationsplatsen!");
+    if (pc.kind === "round" && !(pc.st.real && pc.st.turn) && Math.hypot(p.x - pc.C.x, p.y - pc.C.y) < pc.g.island + 0.45) return crash("Du körde upp på mitten av cirkulationsplatsen!");
+    // While turning inside an open junction, do not let projection onto the approach road trigger an off-road crash.
+    if (pend && pend.kind === "junction" && pend.entered) {
+      var Lj = localTo(pend.C);
+      if (Math.hypot(Lj.u, Lj.w) < JH + 3) { G.lane = null; return; }
+    }
     if (pc.kind !== "road" && pc.kind !== "mv") { G.lane = null; return; }
     // Off the road, onto the pavement or into the barrier.
     var t = p.s - pc.s0, st = pc.st, prev = course.pieces[pc.index - 1];
-    var nearJ = (pc.warnEnd && t > pc.len - 10) || (prev && (prev.kind === "junction" || prev.kind === "round") && t < 10);
+    var grace = st.real ? 14 : 10;
+    var nearJ = (pc.warnEnd && t > pc.len - 10) || (prev && (prev.kind === "junction" || prev.kind === "round") && t < grace);
     if (!nearJ) {
       var right, left, give;
       if (pc.kind === "mv") {
@@ -1388,10 +1401,10 @@
         if (p.d < -7.6) return crash("Du körde in i mitträcket!");
       } else {
         right = eR(pc) + (pc.parking ? 2.5 : 0) + (st.bus && Math.abs(t - st.bus.s) < 16 ? 3.5 : 0); left = eL(pc);
-        give = pc.env === "stad" ? 0.45 : 2.2;
+        give = pc.env === "stad" ? (st.noWalk ? 0.85 : 0.65) : 2.2;
       }
       if (p.d + CAR.hw > right + give || p.d - CAR.hw < left - give)
-        return crash(pc.env === "stad" && pc.kind === "road" ? "Du körde upp på trottoaren!" : "Du körde av vägen!");
+        return crash(pc.env === "stad" && pc.kind === "road" && !st.noWalk ? "Du körde upp på trottoaren!" : "Du körde av vägen!");
     }
     // Changing lanes: the blinker has to be on first.
     var lane = pc.kind === "mv" || pc.st.my === 2 ? (p.d < -1.75 ? -1 : p.d > 1.75 ? 1 : 0) : (p.d < -1.75 ? -1 : 0);
@@ -1435,11 +1448,18 @@
     pc.maxV = Math.max(pc.maxV, p.v);
     var dir, idx = -1;
     if (pc.st.jx) {
-      // A real crossing: out past the middle, along the street nearest the way the car went.
-      if (Math.hypot(L.u, L.w) < JH + 1.5 || L.w < -JH + 1) return;
-      var ang = Math.atan2(L.w, L.u), bd = 9;
-      pc.st.jx.arms.forEach(function (a, i) { var d = Math.abs(angDiff(ang, a.a * DEG)); if (d < bd) { bd = d; idx = i; } });
-      if (idx < 0 || bd > 32 * DEG) return crash("Du körde av vägen!");
+      // A real crossing: out past the middle, match the street whose lane the car is on (removing right-lane bias).
+      if (Math.hypot(L.u, L.w) < JH + 1.5) return;
+      if (L.w < -JH + 0.5 && Math.abs(L.u - 1.75) < 5) return;
+      var bestSc = 1e9;
+      pc.st.jx.arms.forEach(function (a, i) {
+        var rad = a.a * DEG, dx = Math.cos(rad), dy = Math.sin(rad);
+        var along = L.u * dx + L.w * dy, side = L.u * dy - L.w * dx;
+        if (along < 4) return;
+        var sc = Math.abs(side - 1.75);
+        if (side >= -6.0 && side <= 7.5 && sc < bestSc) { bestSc = sc; idx = i; }
+      });
+      if (idx < 0) return crash("Du körde av vägen!");
       dir = pc.st.jx.arms[idx].dir;
     } else {
       dir = L.w > JH + 1.5 && Math.abs(L.u) < JH ? 0 : L.u > JH + 1.5 ? 1 : L.u < -JH - 1.5 ? -1 : null;
@@ -1467,10 +1487,16 @@
     if (t < pc.joinT + 4) return;
     var L = localTo(pc.C), r = Math.hypot(L.u, L.w);
     if (r < pc.g.outer + 2.5) return;
-    // The exit nearest the way the car left.
-    var ang = Math.atan2(L.w, L.u), arm = null, bd = 9;
-    pc.armList.forEach(function (a) { var d = Math.abs(angDiff(ang, a * DEG)); if (d < bd) { bd = d; arm = a; } });
-    if (arm === null || bd > 28 * DEG) return crash("Du körde av vägen!");
+    // The exit whose lane the car left along (removing right-lane bias).
+    var arm = null, bestSc = 1e9;
+    pc.armList.forEach(function (a) {
+      var rad = a * DEG, dx = Math.cos(rad), dy = Math.sin(rad);
+      var along = L.u * dx + L.w * dy, side = L.u * dy - L.w * dx;
+      if (along < pc.g.outer - 1) return;
+      var sc = Math.abs(side - 1.75);
+      if (side >= -5.5 && side <= 7.0 && sc < bestSc) { bestSc = sc; arm = a; }
+    });
+    if (arm === null) return crash("Du körde av vägen!");
     var cand = pc.exitAt.filter(function (ex) { return ex.a === arm && ex.t <= t + 25; });
     var ex = cand.length ? cand[cand.length - 1] : pc.exitAt.filter(function (e) { return e.a === arm; })[0];
     var k = ((ex.k - 1) % pc.nExits) + 1; pc.exitK = k;
@@ -1586,8 +1612,11 @@
       if (pc["onAt" + i] == null) pc["onAt" + i] = o + (Math.random() * 2 - 1) * 25;
       if (!pc[key] && t >= pc["onAt" + i]) {
         pc[key] = true;
-        var s = Math.min(p.s + 200 + Math.random() * 60, course.endS - 4);
-        if (s - p.s > 60) G.npcs.push(new PathCar({ s: s, d: pc.kind === "mv" ? -12 : pc.st.opp === 2 && Math.random() < 0.5 ? -7 : -3.5, dir: -1, v: (pc.limit - 14 + Math.random() * 12) / KMH }));
+        var s = Math.min(p.s + 200 + Math.random() * 60, course.endS - 4), spc = course.pieceAt(s);
+        if (s - p.s > 60 && spc && (spc.kind === "road" || spc.kind === "mv") && spc.st.opp !== 0) {
+          var od = spc.kind === "mv" ? (Math.random() < 0.5 ? -14.35 : -17.85) : spc.st.opp === 2 && Math.random() < 0.5 ? -7 : -3.5;
+          G.npcs.push(new PathCar({ s: s, d: od, dir: -1, v: (spc.limit - 14 + Math.random() * 12) / KMH }));
+        }
       }
     });
     (st.behind || []).forEach(function (b, i) {
@@ -1650,16 +1679,16 @@
     pc.extraT = (pc.extraT || 0) - dt;
     if (pc.extraT > 0) return;
     pc.extraT = (lvT === 1 ? 8 : 4) * (0.7 + Math.random() * 0.6);
-    var course = G.course, s = Math.min(p.s + 230, course.endS - 4);
+    var course = G.course, s = Math.min(p.s + 230, course.endS - 4), spc = course.pieceAt(s);
     if (pc.kind === "mv") {
-      G.npcs.push(new PathCar({ s: s, d: Math.random() < 0.5 ? -14.35 : -17.85, dir: -1, v: (100 + Math.random() * 20) / KMH }));
+      if (spc && spc.kind === "mv") G.npcs.push(new PathCar({ s: s, d: Math.random() < 0.5 ? -14.35 : -17.85, dir: -1, v: (100 + Math.random() * 20) / KMH }));
       var free = !G.npcs.some(function (o) { return o.mode === "path" && o.dir > 0 && Math.abs(o.d + 3.5) < 1 && Math.abs(o.s - (p.s - 110)) < 30; });
       if (free && Math.random() < 0.6) G.npcs.push(new PathCar({ s: p.s - 110, d: -3.5, v: 125 / KMH }));
       return;
     }
-    if (s - p.s < 80) return;
+    if (s - p.s < 80 || !spc || spc.kind !== "road" || spc.st.opp === 0) return;
     var busy = G.npcs.some(function (o) { return o.mode === "path" && o.dir < 0 && Math.abs(o.s - s) < 30; });
-    if (!busy) G.npcs.push(new PathCar({ s: s, d: -3.5, dir: -1, v: (pc.limit - 6) / KMH }));
+    if (!busy) G.npcs.push(new PathCar({ s: s, d: spc.st.opp === 2 && Math.random() < 0.5 ? -7 : -3.5, dir: -1, v: (spc.limit - 6) / KMH }));
   }
   function signRoad(pc, dt, t) {
     var st = pc.st, p = G.p;
@@ -1844,26 +1873,106 @@
     if (L.ph === "red" && L.t >= 5.6 && L.t < 7) return "yellow";
     return "red";
   }
+  // Follow a real street out from vertex v along half-edge h up to maxLen metres, offset to the right lane.
+  // inward: true for traffic arriving at v (reversed so it drives towards v), false for leaving v.
+  function realEdgeTrack(v, h, startDist, maxLen, inward) {
+    if (!v || !h || !h.e) return null;
+    var ok = function (e, f) { return e.ow === 0 || (e.ow === 1) === (inward ? !f : f); };
+    if (!ok(h.e, h.f)) return null;
+    var raw = [{ x: v.x, y: v.y }], curV = v, curH = h, tot = 0, used = {};
+    for (var step = 0; step < 12 && tot < maxLen; step++) {
+      used[curH.e.i] = true;
+      var ep = curH.e.dpts || curH.e.pts;
+      var pts = curH.f ? ep.slice() : ep.slice().reverse();
+      for (var i = 0; i < pts.length; i++) {
+        var last = raw[raw.length - 1], d = Math.hypot(pts[i].x - last.x, pts[i].y - last.y);
+        if (d > 0.2) { raw.push(pts[i]); tot += d; }
+      }
+      curV = curH.f ? curH.e.b : curH.e.a;
+      if (!curV || curV.rb || curV.edges.length < 2 || tot >= maxLen) break;
+      var p1 = raw[raw.length - 2], p2 = raw[raw.length - 1], hd = headingOf(p2.x - p1.x, p2.y - p1.y);
+      var best = null, bd = 55 * DEG;
+      curV.edges.forEach(function (e2) {
+        if (used[e2.i]) return;
+        var f2 = e2.a === curV;
+        if (!ok(e2, f2)) return;
+        var ep2 = e2.dpts || e2.pts, q0 = f2 ? ep2[0] : ep2[ep2.length - 1], q1 = f2 ? ep2[Math.min(1, ep2.length - 1)] : ep2[Math.max(0, ep2.length - 2)];
+        var dd = Math.abs(angDiff(headingOf(q1.x - q0.x, q1.y - q0.y), hd));
+        if (dd < bd) { bd = dd; best = { e: e2, f: f2 }; }
+      });
+      if (!best) break;
+      curH = best;
+    }
+    var L = new Poly(raw);
+    if (L.len < startDist + (inward ? 10 : 6)) return null;
+    var end = Math.min(L.len, maxLen), n = Math.max(2, Math.ceil((end - startDist) / 4)), out = [], sign = inward ? -1 : 1;
+    for (var k = 0; k <= n; k++) {
+      var q = L.at(startDist + (end - startDist) * k / n);
+      out.push({ x: q.x + Math.cos(q.a) * 1.75 * sign, y: q.y + Math.sin(q.a) * 1.75 * sign });
+    }
+    if (inward) out.reverse();
+    return out;
+  }
+  function smoothJoin(inPts, outPts) {
+    var a0 = inPts[inPts.length - 2], p1 = inPts[inPts.length - 1], p2 = outPts[0], b1 = outPts[1];
+    var l1 = Math.hypot(p1.x - a0.x, p1.y - a0.y) || 1, l2 = Math.hypot(b1.x - p2.x, b1.y - p2.y) || 1;
+    var k = Math.max(2, 0.45 * Math.hypot(p2.x - p1.x, p2.y - p1.y));
+    var c1 = { x: p1.x + (p1.x - a0.x) / l1 * k, y: p1.y + (p1.y - a0.y) / l1 * k };
+    var c2 = { x: p2.x - (b1.x - p2.x) / l2 * k, y: p2.y - (b1.y - p2.y) / l2 * k };
+    var mid = [];
+    for (var i = 1; i < 12; i++) {
+      var t = i / 12, m = 1 - t;
+      mid.push({ x: m * m * m * p1.x + 3 * m * m * t * c1.x + 3 * m * t * t * c2.x + t * t * t * p2.x, y: m * m * m * p1.y + 3 * m * m * t * c1.y + 3 * m * t * t * c2.y + t * t * t * p2.y });
+    }
+    return inPts.concat(mid).concat(outPts);
+  }
+  function prevBackPts(pc, maxLen) {
+    var prev = G.course.pieces[pc.index - 1];
+    if (!prev || !prev.at || prev.kind !== "road") return null;
+    var out = [], L = Math.min(prev.len, maxLen);
+    for (var d = 2; d <= L; d += 4) out.push(prev.at(-3.5, prev.len - d));
+    return out.length ? out : null;
+  }
   function spawnJunctionCar(pc, spec, lead) {
     var arm = armOf(spec.from), turn = turnOf(spec.to || "straight"), out = (arm + (turn === 0 ? 180 : turn === 1 ? 90 : 270)) % 360;
     if ((arm !== 270 && !pc.arms[arm]) || (out !== 270 && !pc.arms[out])) return null;
     var land = pc.env !== "stad";
     var vt = (spec.v || (land ? 70 : 40)) / KMH;
-    lead = lead || (land ? 160 : 90);
-    var poly;
+    lead = Math.min(lead || (land ? 120 : 85), ARM - 6);
+    var poly, entryT = lead;
     if (pc.st.jx) {
-      // From and to the real streets nearest those ways (ours is the way in, at 270).
-      var real = function (a) { if (a === 270) return 270; var i = pickArm(pc, a === 0 ? 1 : a === 90 ? 0 : -1); return i < 0 ? null : pc.st.jx.arms[i].a; };
-      var ra = real(arm), ro = real(out);
-      if (ra === null || ro === null) return null;
-      poly = polyG(pc.C, jxLocal(ra, ro, lead, 120));
-    } else poly = polyG(pc.C, turnFromArm(arm, turn, lead, 120));
+      var A = mapArea(), v = A && pc.st.real && A.verts[pc.st.real.key];
+      var realH = function (a) {
+        if (a === 270) return pc.st.real && pc.st.real.back;
+        var i = pickArm(pc, a === 0 ? 1 : a === 90 ? 0 : -1);
+        return i < 0 || !pc.st.real || !pc.st.real.list ? null : pc.st.real.list[i].h;
+      };
+      var hIn = realH(arm), hOut = realH(out);
+      if (v && hIn && hOut) {
+        var inPts = realEdgeTrack(v, hIn, JH, JH + lead, true);
+        var outPts = out === 270 ? prevBackPts(pc, 100) || realEdgeTrack(v, hOut, JH, JH + 100, false) : realEdgeTrack(v, hOut, JH, JH + 100, false);
+        if (!inPts || !outPts) return null;
+        entryT = new Poly(inPts).len;
+        poly = new Poly(smoothJoin(inPts, outPts));
+      } else {
+        var real = function (a) { if (a === 270) return 270; var i = pickArm(pc, a === 0 ? 1 : a === 90 ? 0 : -1); return i < 0 ? null : pc.st.jx.arms[i].a; };
+        var ra = real(arm), ro = real(out);
+        if (ra === null || ro === null) return null;
+        poly = polyG(pc.C, jxLocal(ra, ro, Math.min(lead, 40), 40));
+        entryT = Math.min(lead, 40);
+      }
+    } else {
+      var tail = out === 270 ? 0 : Math.min(115, ARM - 6);
+      var worldPts = turnFromArm(arm, turn, lead, tail).map(function (q) { return toG(pc.C, q.x, q.y); });
+      if (out === 270) { var bk = prevBackPts(pc, 110); if (bk) worldPts = worldPts.concat(bk); }
+      poly = new Poly(worldPts);
+    }
     var p = G.p, eta = Math.max(1.6, (pc.s0 - p.s) / Math.max(p.v, 7)) * (spec.eta || 1);
-    var t0 = spec.prio === false ? lead - 45 : Math.max(0, lead - vt * eta);
-    if (spec.at != null) t0 = lead - spec.at;
-    var car = new PolyCar({ poly: poly, t: t0, v: vt, vt: vt, prio: spec.prio !== false, stopT: lead - 1.2, owner: pc,
+    var t0 = spec.prio === false ? Math.max(0, entryT - 45) : Math.max(0, entryT - vt * eta);
+    if (spec.at != null) t0 = Math.max(0, entryT - spec.at);
+    var car = new PolyCar({ poly: poly, t: t0, v: vt, vt: vt, prio: spec.prio !== false, stopT: entryT - 1.2, owner: pc,
       blink: turn === 1 ? 1 : turn === -1 ? -1 : 0, color: spec.color });
-    car.arm = arm; car.entryT = lead;
+    car.arm = arm; car.entryT = entryT;
     if (pc.light) car.canGo = function () { var l = lightFor(pc, arm); return l === "green" || (l === "yellow" && car.t > car.stopT - 8); };
     else if (spec.prio === false) car.canGo = function () {
       var pp = G.p, cleared = pp.s > pc.s0 + (pc.len || 0) + 3 && !pc.open;
@@ -1961,8 +2070,26 @@
       pc.spawned = true; pc.faultsAt = G.faults.length;
       (st.npcs || []).forEach(function (sp) {
         var ain = sp.fromA != null ? sp.fromA : armOf(sp.from), aout = sp.toA != null ? sp.toA : sp.to === "back" ? 270 : armOf(sp.to);
-        var lead = 60, th = ringEnd(ain, aout, pc.g);
-        var poly = polyG(pc.C, roundLocal(ain, th, aout, lead, 80, pc.g));
+        var lead = 55, th = ringEnd(ain, aout, pc.g), poly = null;
+        if (st.rb && st.real) {
+          var A = mapArea(), v = A && A.verts[st.real.key];
+          var hFor = function (a) {
+            if (a === 270) return st.real.back;
+            var i = st.rb.exits.indexOf(a);
+            return i >= 0 && st.real.by[i + 1] ? st.real.by[i + 1].h : null;
+          };
+          var inPts = v ? realEdgeTrack(v, hFor(ain), pc.g.outer + 3, pc.g.outer + 60, true) : null;
+          var outPts = v ? (aout === 270 ? prevBackPts(pc, 75) : realEdgeTrack(v, hFor(aout), pc.g.outer + 3, pc.g.outer + 70, false)) : null;
+          var core = roundLocal(ain, th, aout, 0, 0, pc.g).slice(1, -1).map(function (q) { return toG(pc.C, q.x, q.y); });
+          if (inPts && outPts) poly = new Poly(inPts.concat(core).concat(outPts));
+          else if (inPts || outPts) poly = new Poly((inPts || [toG(pc.C, laneIn(ain, pc.g.arm).x, laneIn(ain, pc.g.arm).y)]).concat(core).concat(outPts || [toG(pc.C, laneOut(aout, pc.g.arm).x, laneOut(aout, pc.g.arm).y)]));
+          else poly = polyG(pc.C, roundLocal(ain, th, aout, 0, 0, pc.g));
+        } else {
+          var tail = aout === 270 ? 0 : Math.min(75, ARM - 6);
+          var wPts = roundLocal(ain, th, aout, Math.min(lead, ARM - 6), tail, pc.g).map(function (q) { return toG(pc.C, q.x, q.y); });
+          if (aout === 270) { var bk = prevBackPts(pc, 75); if (bk) wPts = wPts.concat(bk); }
+          poly = new Poly(wPts);
+        }
         var vt = 25 / KMH;
         var tc = conflictT(poly, [pc.poly.at(pc.joinT)], 0);
         var eta = Math.max(1.5, (pc.joinT - t) / Math.max(p.v, 6)) * (sp.eta || 1);
@@ -2078,7 +2205,14 @@
     var p = G.p;
     if (n.parked) { if (n.s < p.s - 80) n.gone = true; return; }
     var vt = n.vtAt ? n.vtAt(n.s) : n.vt;
-    if (n.dir < 0) vt = dodge(n, vt);
+    if (n.dir < 0) {
+      var npc = G.course.pieceAt(n.s), prevNpc = npc && npc.index > 0 ? G.course.pieces[npc.index - 1] : null;
+      var badHere = n.s < 2 || !npc || npc.kind === "round" || npc.kind === "junction" || npc.st.opp === 0;
+      var nearPrevJ = prevNpc && (prevNpc.kind === "round" || prevNpc.kind === "junction") && n.s - npc.s0 < 5;
+      if ((badHere || nearPrevJ) && n.s < p.s - 6) { n.gone = true; return; }
+      if (badHere || nearPrevJ) vt = 0;
+      else vt = dodge(n, vt);
+    }
     if (n.dir > 0) {
       // Keep a distance to whatever is ahead in the same lane.
       var gap = Infinity, ov = 0;
@@ -2630,7 +2764,8 @@
         dashes(0, -g.arm - (a === 270 ? 0 : ARM), -g.outer - 8, 3, stad ? 3 : 9, 0.12, 0);
         if (pc.st.turn) { ctx.restore(); return; }
         // splitter island and give-way teeth
-        ctx.fillStyle = COL.walk; ctx.beginPath(); ctx.moveTo(-0.15, g.outer + 0.5); ctx.lineTo(0.15, g.outer + 0.5); ctx.lineTo(0.7, g.outer + 8); ctx.lineTo(-0.7, g.outer + 8); ctx.closePath(); ctx.fill();
+        var sl = Math.min(8, Math.max(3, g.arm - g.outer - 0.5));
+        ctx.fillStyle = COL.walk; ctx.beginPath(); ctx.moveTo(-0.15, g.outer + 0.5); ctx.lineTo(0.15, g.outer + 0.5); ctx.lineTo(0.7, g.outer + sl); ctx.lineTo(-0.7, g.outer + sl); ctx.closePath(); ctx.fill();
         ctx.fillStyle = COL.paint;
         for (var u = 0.9; u < HW - 0.4; u += 0.9) { ctx.beginPath(); ctx.moveTo(u, g.outer + 0.6); ctx.lineTo(u + 0.6, g.outer + 0.6); ctx.lineTo(u + 0.3, g.outer + 1.6); ctx.closePath(); ctx.fill(); }
         ctx.restore();
@@ -3112,6 +3247,7 @@
       var targetPc = (pc.kind === "junction" || pc.kind === "round") ? pc : pend;
       s = Math.max(4, targetPc.s0 - 16);
       targetPc.entered = false; targetPc.stopped = false; targetPc.spawned = false; targetPc.maxV = 0;
+      if (targetPc.light) targetPc.light = { ph: "green", t: 0, triggered: false };
       if (targetPc.npcs && targetPc.npcs.length) {
         G.npcs = G.npcs.filter(function (n) { return targetPc.npcs.indexOf(n) < 0; });
         targetPc.npcs = [];
