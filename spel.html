@@ -59,7 +59,7 @@ a { color: var(--accent); }
 .qans.right { background: rgba(47,158,90,0.35); border-color: var(--good); }
 .qans.wrong { background: rgba(192,68,63,0.35); border-color: var(--bad); }
 .qexpl { color: var(--dim); font-size: 15px; margin: 6px 0; }
-.replayBtn { display: inline-block; margin-top: 8px; padding: 7px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--btn); font-size: 14px; }
+.replayBtn { display: block; margin-top: 8px; padding: 7px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--btn); font-size: 14px; }
 #replayCv { position: static; display: block; width: 100%; height: min(60vh, 460px); border-radius: 14px; background: #709c54; }
 #replay, #practice { z-index: 30; }
 #rv { left: 156px; bottom: 0; width: 52px; height: 64px; font-size: 20px; }
@@ -99,13 +99,13 @@ a { color: var(--accent); }
 .seg button.on { background: var(--accent); color: #06231a; border-color: var(--accent); }
 .gpsq { display: block; width: 100%; box-sizing: border-box; }
 /* GPS box while driving: next turn, how far, where to */
-#gps { position: absolute; right: 10px; top: calc(86px + env(safe-area-inset-top)); width: min(230px, calc(100% - 20px)); padding: 10px 12px; border-radius: 16px;
+#gps { position: absolute; right: 10px; top: calc(86px + env(safe-area-inset-top)); width: min(230px, calc(100% - 20px)); padding: 8px 10px; border-radius: 14px;
   background: rgba(10,40,34,0.9); border: 1px solid rgba(12,210,157,0.5); box-shadow: 0 4px 18px rgba(0,0,0,0.35); pointer-events: none; }
-#gps .row1 { display: flex; align-items: center; gap: 10px; }
-#gpsArrow { flex: none; width: 46px; height: 46px; border-radius: 12px; background: #0cd29d; color: #06221b; display: grid; place-items: center; font-size: 30px; font-weight: 900; line-height: 1; }
-#gpsDist { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
-#gpsInto { font-size: 14px; color: var(--text); margin-top: 6px; }
-#gpsTo { font-size: 12px; color: #8fd8c3; margin-top: 4px; }
+#gps .row1 { display: flex; align-items: center; gap: 8px; }
+#gpsArrow { flex: none; width: 40px; height: 40px; border-radius: 10px; background: #0cd29d; color: #06221b; display: grid; place-items: center; font-size: 26px; font-weight: 900; line-height: 1; }
+#gpsDist { font-size: 19px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#gpsInto { font-size: 13px; color: var(--text); margin-top: 5px; line-height: 1.25; }
+#gpsTo { font-size: 10.5px; color: #8fd8c3; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #gps.done #gpsArrow { background: var(--gold); }
 .gpsq, .placeform input { flex: 1; min-width: 0; margin-top: 8px; padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; }
 .placeform .btn { width: auto; padding: 13px 18px; }
@@ -139,7 +139,9 @@ a { color: var(--accent); }
 #miniSat { position: absolute; right: 5px; bottom: 5px; width: 34px; height: 34px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.4); background: rgba(13,18,23,0.75); font-size: 17px; padding: 0; }
 #miniSat.on { background: rgba(12,210,157,0.85); }
 #miniCredit { position: absolute; left: 6px; bottom: 3px; font-size: 8px; color: rgba(255,255,255,0.85); text-shadow: 0 1px 2px #000; pointer-events: none; }
-#game.withMini #gps { top: calc(244px + env(safe-area-inset-top)); width: 150px; }
+#game.withMini #gps { top: calc(244px + env(safe-area-inset-top)); width: 158px; }
+#game.in3d #mini:not(.big) { width: 118px; height: 118px; top: calc(78px + env(safe-area-inset-top)); }
+#game.in3d.withMini:not(.miniBig) #gps, #game.in3d.withMini:not(.miniBig) #navHint { top: calc(202px + env(safe-area-inset-top)); width: 178px; }
 /* Tapped: the map grows (and shows more), tapped again it shrinks. */
 #mini { cursor: zoom-in; transition: width .2s, height .2s; }
 #mini.big { width: min(340px, 72vw, 52vh); height: min(340px, 72vw, 52vh); cursor: zoom-out; }

@@ -894,6 +894,7 @@
       edges: leg.hs.map(function (x) { return x.e.i; }) };
     // A small residential street: no pavement and no centre line, as in a villa area.
     if ((main.e.rank <= 1 && env === "stad") || main.e.service) { road.noWalk = true; road.small = true; }
+    if (main.e.rank >= 3) road.arterial = true;
     if (ln.opp === 0) { road.opp = 0; road.center = "none"; }
     // Two lanes my way: both may be driven, with lane lines between (never a small street's look).
     if (ln.my === 2) {
@@ -949,8 +950,8 @@
     if (limit >= 60) {
       for (i = 0; i + 30 < n; i += 5) if (Math.abs(rel[i + 30] - rel[i]) > 1.05) { road.say.push([Math.max(1, i * DW - 70), "Skarp kurva framåt. Sakta in före kurvan."]); break; }
     }
-    if (main.e.ow === 0 && len > 90 && RND() < (env === "stad" ? 0.45 : 0.7)) road.oncoming = [Math.round(len * (0.2 + RND() * 0.4))];
-    if (env === "stad" && len > 130 && RND() < 0.12) road.ahead = [{ s: 40, v: 17, kind: "bike", ttl: len - 12 }];
+    if (main.e.ow === 0 && len > 55 && RND() < (env === "stad" ? 0.55 : 0.7)) road.oncoming = [Math.round(len * (0.15 + RND() * 0.4))];
+    if (env === "stad" && len > 110 && RND() < 0.12) road.ahead = [{ s: 40, v: 17, kind: "bike", ttl: len - 10 }];
     // Real bus stops along the right side of this road: occasionally a city bus pulls out (testing the 50 km/h rule).
     if (run.area.busStops && run.area.busStops.length && limit <= 50 && len > 80 && zeb === null) {
       var foundBus = null;

@@ -151,7 +151,8 @@
   var clusterCv, clusterTex, clusterKey = "", infoCv, infoTex, infoKey = "", mirrors = [], stalk, wiperStalk, wipers = [], gearLights = {}, ownCar;
   var carPitch = 0, carRoll = 0, prevV3 = 0, wiperPh = 0, leatherTex = null;
   function inMat(m) { m.userData.noHill = true; m.userData.keep = true; return m; }
-  function soft(c, e) { return inMat(new T.MeshLambertMaterial({ color: c, emissive: e || 0 })); }
+  function cSoft(c, e) { return inMat(new T.MeshLambertMaterial({ color: c, emissive: e || 0 })); }
+  function soft(c, e) { return new T.MeshLambertMaterial({ color: c, emissive: e || 0 }); }
   function gloss(c, spec, sh, e) { return inMat(new T.MeshPhongMaterial({ color: c, specular: spec || 0x444850, shininess: sh || 45, emissive: e || 0 })); }
   function makeLeatherTex() {
     if (leatherTex) return leatherTex;
@@ -170,20 +171,17 @@
   }
   function buildCockpit() {
     cockpit = new T.Group(); rig.add(cockpit);
-    var trim = soft(0x2c3036), door = soft(0x3a3f46), metal = gloss(0xb4bbc3, 0x88909a, 85, 0x1d2024);
-    // Sculpted glossy red bonnet with subtle raised centre crease, side ribs and black wiper cowl.
+    var trim = cSoft(0x2c3036), door = cSoft(0x3a3f46), metal = gloss(0xb4bbc3, 0x88909a, 85, 0x1d2024);
+    // Smooth sculpted glossy red bonnet with gentle centre contour and black wiper cowl.
     var redPaint = gloss(0xdc322c, 0xffc8c0, 95, 0x160404);
-    cockpit.add(mesh(box(1.80, 0.10, 1.92), redPaint, 0.35, -0.60, -2.18));
-    var dome = mesh(box(0.92, 0.05, 1.78), redPaint, 0.35, -0.545, -2.16); dome.rotation.x = 0.025; cockpit.add(dome);
-    [-0.60, 0.60].forEach(function (dx) {
-      var rib = mesh(box(0.16, 0.04, 1.80), redPaint, 0.35 + dx, -0.548, -2.16); rib.rotation.x = 0.03; cockpit.add(rib);
-    });
-    cockpit.add(mesh(box(1.82, 0.06, 0.24), soft(0x181a1e), 0.35, -0.55, -1.22));   // cowl vent below windscreen
+    cockpit.add(mesh(box(1.80, 0.09, 1.92), redPaint, 0.35, -0.595, -2.18));
+    var dome = mesh(box(1.12, 0.024, 1.76), redPaint, 0.35, -0.548, -2.16); dome.rotation.x = 0.018; cockpit.add(dome);
+    cockpit.add(mesh(box(1.82, 0.06, 0.24), cSoft(0x181a1e), 0.35, -0.55, -1.22));   // cowl vent below windscreen
     // Working windscreen wipers resting cleanly along the cowl; they sweep in rain and snow.
     wipers = [-0.14, 0.52].map(function (px, idx) {
       var piv = new T.Group(); piv.position.set(px, -0.50, -1.16); piv.rotation.x = 0.74;
-      var arm = mesh(box(0.018, 0.46, 0.015), soft(0x181c20), 0, 0.23, 0); piv.add(arm);
-      var blade = mesh(box(0.014, 0.58, 0.024), soft(0x101317), 0.01, 0.52, 0.01); blade.rotation.z = -0.06; piv.add(blade);
+      var arm = mesh(box(0.018, 0.46, 0.015), cSoft(0x181c20), 0, 0.23, 0); piv.add(arm);
+      var blade = mesh(box(0.014, 0.58, 0.024), cSoft(0x101317), 0.01, 0.52, 0.01); blade.rotation.z = -0.06; piv.add(blade);
       piv.rotation.z = -1.42;
       cockpit.add(piv);
       return { piv: piv, idx: idx };
@@ -192,21 +190,21 @@
     buildWheel(metal);
     buildBody(trim, door, metal);
     buildCabin(metal);
-    // Mirrors: rear-view below the top of the windscreen, one on each door with sculpted red outer caps.
+    // Mirrors: rear-view centred high on the windscreen (clear of GPS card), door mirrors both cleanly in view.
     mirrors = [
-      makeMirror(0.38, 0.15, -0.7, 0.4, 0.11, 34, 0x16191c, 0.6),
-      makeMirror(-1.0, -0.06, -0.98, 0.23, 0.145, 40, 0x1d2025, 0.5),
-      makeMirror(1.0, -0.07, -1.12, 0.23, 0.145, 40, 0x1d2025, -0.5)
+      makeMirror(0.14, 0.185, -0.72, 0.34, 0.105, 34, 0x16191c, 0.35),
+      makeMirror(-0.80, -0.05, -1.04, 0.21, 0.135, 40, 0x1d2025, 0.5),
+      makeMirror(0.90, -0.06, -1.16, 0.22, 0.14, 40, 0x1d2025, -0.5)
     ];
-    cockpit.add(mesh(box(0.02, 0.08, 0.02), trim, 0.38, 0.24, -0.68));
+    cockpit.add(mesh(box(0.02, 0.08, 0.02), trim, 0.14, 0.26, -0.70));
   }
   // The dashboard: soft-touch textured top with stitching seam, brushed aluminum trim, deep hooded gauges,
   // live infotainment navigation screen, slatted air vents with chrome adjusters, hazard button and climate dials.
   function buildDash(metal) {
     var lTex = makeLeatherTex();
     var top = inMat(new T.MeshPhongMaterial({ color: 0x25292f, map: lTex, specular: 0x22262c, shininess: 18, emissive: 0x0a0b0d }));
-    var face = soft(0x63605b, 0x161513), dark = gloss(0x14171b, 0x353b42, 65);
-    var stitch = soft(0x9a8c78, 0x2a241c);
+    var face = cSoft(0x63605b, 0x161513), dark = gloss(0x14171b, 0x353b42, 65);
+    var stitch = cSoft(0x9a8c78, 0x2a241c);
     var L = -0.64, R = 1.34, W = R - L, cx = 0.36;
     var pr = new T.Shape();
     pr.moveTo(1.25, -0.3); pr.lineTo(1.15, -0.27);
@@ -218,7 +216,7 @@
     cockpit.add(mesh(box(W - 0.04, 0.005, 0.006), stitch, (L + R) / 2, -0.246, -0.775));   // dashboard brow stitching
     cockpit.add(mesh(box(W - 0.02, 0.2, 0.02), face, (L + R) / 2, -0.42, -0.722));         // lighter lower face
     cockpit.add(mesh(box(0.74, 0.018, 0.014), metal, 0.95, -0.335, -0.711));               // brushed aluminum strip
-    cockpit.add(mesh(box(0.46, 0.12, 0.012), soft(0x55524d, 0x121110), 0.95, -0.44, -0.708));   // glovebox
+    cockpit.add(mesh(box(0.46, 0.12, 0.012), cSoft(0x55524d, 0x121110), 0.95, -0.44, -0.708));   // glovebox
     cockpit.add(mesh(box(0.11, 0.016, 0.022), metal, 0.95, -0.395, -0.7));
     // Gauges: sculpted binnacle hood with recessed digital/analog cluster.
     cockpit.add(mesh(box(0.45, 0.155, 0.15), top, 0, -0.255, -0.79));
@@ -248,22 +246,22 @@
     function vent(x, y, z, w, h) {
       cockpit.add(mesh(box(w + 0.016, h + 0.016, 0.02), metal, x, y, z));
       cockpit.add(mesh(box(w, h, 0.022), dark, x, y, z + 0.002));
-      for (var k = 1; k < 4; k++) cockpit.add(mesh(box(w - 0.01, 0.005, 0.026), soft(0x282c32), x, y - h / 2 + k * h / 4, z + 0.003));
+      for (var k = 1; k < 4; k++) cockpit.add(mesh(box(w - 0.01, 0.005, 0.026), cSoft(0x282c32), x, y - h / 2 + k * h / 4, z + 0.003));
       cockpit.add(mesh(box(0.014, 0.018, 0.03), metal, x, y, z + 0.005));   // chrome direction tab
     }
     vent(cx - 0.09, -0.46, -0.632, 0.13, 0.058); vent(cx + 0.09, -0.46, -0.632, 0.13, 0.058);
-    var haz = mesh(new T.CylinderGeometry(0.018, 0.018, 0.012, 3), soft(0xe23a30, 0x551210), cx, -0.46, -0.624);
+    var haz = mesh(new T.CylinderGeometry(0.018, 0.018, 0.012, 3), cSoft(0xe23a30, 0x551210), cx, -0.46, -0.624);
     haz.rotation.x = Math.PI / 2; cockpit.add(haz);
     [-0.1, 0, 0.1].forEach(function (dx, i) {
       var ring = mesh(new T.TorusGeometry(0.026, 0.004, 8, 20), metal, cx + dx, -0.57, -0.614); cockpit.add(ring);
-      var k = mesh(new T.CylinderGeometry(0.023, 0.025, 0.028, 18), i === 1 ? dark : soft(0x2a2e34), cx + dx, -0.57, -0.625);
+      var k = mesh(new T.CylinderGeometry(0.023, 0.025, 0.028, 18), i === 1 ? dark : cSoft(0x2a2e34), cx + dx, -0.57, -0.625);
       k.rotation.x = Math.PI / 2; cockpit.add(k);
     });
     // Round chrome-ringed vents at both ends of the dashboard.
     [L + 0.13, R - 0.13].forEach(function (x) {
       cockpit.add(mesh(new T.TorusGeometry(0.045, 0.008, 10, 24), metal, x, -0.36, -0.707));
       cockpit.add(mesh(new T.CircleGeometry(0.044, 24), dark, x, -0.36, -0.711));
-      cockpit.add(mesh(box(0.076, 0.005, 0.01), soft(0x2c2f33), x, -0.36, -0.706));
+      cockpit.add(mesh(box(0.076, 0.005, 0.01), cSoft(0x2c2f33), x, -0.36, -0.706));
       cockpit.add(mesh(box(0.012, 0.012, 0.014), metal, x, -0.36, -0.704));
     });
   }
@@ -279,22 +277,22 @@
     var hubMat = inMat(new T.MeshPhongMaterial({ color: 0x313741, map: lTex, specular: 0x4c5462, shininess: 24, emissive: 0x0f1217 }));
     var ledW = inMat(new T.MeshBasicMaterial({ color: 0xdbe8f5 }));
     var ledG = inMat(new T.MeshBasicMaterial({ color: 0x3ee07a }));
-    var column = mesh(new T.CylinderGeometry(0.052, 0.068, 0.30, 18), soft(0x191c20), 0, -0.008, -0.17); column.rotation.x = Math.PI / 2; holder.add(column);
+    var column = mesh(new T.CylinderGeometry(0.052, 0.068, 0.30, 18), cSoft(0x191c20), 0, -0.008, -0.17); column.rotation.x = Math.PI / 2; holder.add(column);
     // Left stalk: indicators + high beam.
     stalk = new T.Group(); stalk.position.set(-0.058, 0.012, -0.095); holder.add(stalk);
-    stalk.add(mesh(box(0.16, 0.015, 0.016), soft(0x252a30), -0.08, 0, 0));
-    var tipL = mesh(new T.CylinderGeometry(0.011, 0.011, 0.042, 12), soft(0x1b1f24), -0.165, 0, 0); tipL.rotation.z = Math.PI / 2; stalk.add(tipL);
+    stalk.add(mesh(box(0.16, 0.015, 0.016), cSoft(0x252a30), -0.08, 0, 0));
+    var tipL = mesh(new T.CylinderGeometry(0.011, 0.011, 0.042, 12), cSoft(0x1b1f24), -0.165, 0, 0); tipL.rotation.z = Math.PI / 2; stalk.add(tipL);
     var ringL = mesh(new T.CylinderGeometry(0.0115, 0.0115, 0.005, 12), metal, -0.145, 0, 0); ringL.rotation.z = Math.PI / 2; stalk.add(ringL);
     // Right stalk: windscreen wipers.
     wiperStalk = new T.Group(); wiperStalk.position.set(0.058, 0.012, -0.095); holder.add(wiperStalk);
-    wiperStalk.add(mesh(box(0.16, 0.015, 0.016), soft(0x252a30), 0.08, 0, 0));
-    var tipR = mesh(new T.CylinderGeometry(0.011, 0.011, 0.042, 12), soft(0x1b1f24), 0.165, 0, 0); tipR.rotation.z = Math.PI / 2; wiperStalk.add(tipR);
+    wiperStalk.add(mesh(box(0.16, 0.015, 0.016), cSoft(0x252a30), 0.08, 0, 0));
+    var tipR = mesh(new T.CylinderGeometry(0.011, 0.011, 0.042, 12), cSoft(0x1b1f24), 0.165, 0, 0); tipR.rotation.z = Math.PI / 2; wiperStalk.add(tipR);
     var ringR = mesh(new T.CylinderGeometry(0.0115, 0.0115, 0.005, 12), metal, 0.145, 0, 0); ringR.rotation.z = Math.PI / 2; wiperStalk.add(ringR);
     // Wheel assembly.
     wheel = new T.Group(); holder.add(wheel);
     var R = 0.188;
     wheel.add(new T.Mesh(new T.TorusGeometry(R, 0.023, 18, 64), leather));                          // main leather rim
-    var stitchRing = new T.Mesh(new T.TorusGeometry(R - 0.019, 0.0022, 6, 48), soft(0x7c7060, 0x1a1612));
+    var stitchRing = new T.Mesh(new T.TorusGeometry(R - 0.019, 0.0022, 6, 48), cSoft(0x7c7060, 0x1a1612));
     stitchRing.position.z = 0.005; wheel.add(stitchRing);                                           // inner contrast stitching
     // Subtle top-center leather band (helps driver feel straight-ahead position instantly).
     var topBand = new T.Mesh(new T.TorusGeometry(R, 0.0242, 12, 10, 0.14), gloss(0xc83e32, 0xffaaaa, 40));
@@ -333,7 +331,7 @@
   // The car's body around the cabin: front and rear doors on both sides, pillars, sun visors, tinted
   // windscreen top band, roof lining, rear window and floor.
   function buildBody(trim, door, metal) {
-    var liner = soft(0xb9b3a7, 0x55524b);
+    var liner = cSoft(0x9a958b, 0x3a3833);
     [-0.66, 1.36].forEach(function (x) {
       var s = x < 0 ? 1 : -1;   // towards the inside
       cockpit.add(mesh(box(0.08, 0.5, 1.3), door, x, -0.55, -0.35));
@@ -342,11 +340,9 @@
       cockpit.add(mesh(box(0.08, 0.04, 0.5), trim, x + s * 0.07, -0.47, -0.2));          // armrest
       cockpit.add(mesh(box(0.03, 0.04, 0.16), metal, x + s * 0.05, -0.4, -0.45));       // handles
       cockpit.add(mesh(box(0.03, 0.04, 0.14), metal, x + s * 0.05, -0.4, 0.62));
-      var spk = mesh(new T.CircleGeometry(0.07, 14), soft(0x1a1d21), x + s * 0.045, -0.66, -0.75);
-      spk.rotation.y = s * Math.PI / 2; cockpit.add(spk);
       var a = mesh(box(0.075, 0.79, 0.095), trim, x + s * 0.04, 0.02, -0.885); a.rotation.x = 0.74; cockpit.add(a);   // windscreen pillar
       cockpit.add(mesh(box(0.1, 1.11, 0.14), trim, x + s * 0.03, -0.245, 0.42));                                     // middle pillar
-      var c = mesh(box(0.11, 0.78, 0.28), trim, x + s * 0.03, 0.00, 1.12); c.rotation.x = -0.464; cockpit.add(c);      // rear pillar
+      var c = mesh(box(0.11, 0.84, 0.30), trim, x + s * 0.03, -0.02, 1.13); c.rotation.x = -0.464; cockpit.add(c);   // rear pillar
       cockpit.add(mesh(box(0.08, 0.07, 1.62), trim, x + s * 0.04, 0.31, 0.19));                                      // roof rail
     });
     cockpit.add(mesh(box(2.0, 0.06, 0.08), trim, 0.35, 0.31, -0.62));      // top of the windscreen
@@ -354,21 +350,19 @@
     var band = new T.Mesh(new T.PlaneGeometry(1.92, 0.11), tint); band.position.set(0.35, 0.255, -0.655); band.rotation.x = 0.74; cockpit.add(band);
     cockpit.add(mesh(box(2.0, 0.06, 0.08), trim, 0.35, 0.31, 0.98));       // top of the rear window
     cockpit.add(mesh(box(2.0, 0.04, 1.62), liner, 0.35, 0.35, 0.19));      // roof lining
-    cockpit.add(mesh(box(0.42, 0.03, 0.2), liner, -0.15, 0.3, -0.5));      // sun visors
-    cockpit.add(mesh(box(0.42, 0.03, 0.2), liner, 0.85, 0.3, -0.5));
-    cockpit.add(mesh(box(1.9, 0.03, 0.45), soft(0x1d2023), 0.35, -0.21, 1.42));   // shelf under the rear window
-    cockpit.add(mesh(box(2.0, 0.04, 2.6), soft(0x16181b), 0.35, -1.02, 0.25));    // floor
+    cockpit.add(mesh(box(1.9, 0.03, 0.45), cSoft(0x1d2023), 0.35, -0.21, 1.42));   // shelf under the rear window
+    cockpit.add(mesh(box(2.0, 0.04, 2.6), cSoft(0x16181b), 0.35, -1.02, 0.25));    // floor
   }
   // Console, detailed gear lever with PRND lights, armrest, front and rear seats and the instructor.
   function buildCabin(metal) {
-    var seat = soft(0x282c33), seatSide = soft(0x363b43), con = soft(0x202328);
+    var seat = cSoft(0x282c33), seatSide = cSoft(0x363b43), con = cSoft(0x202328);
     cockpit.add(mesh(box(0.31, 0.3, 0.84), con, 0.36, -0.78, -0.28));                       // centre console
     cockpit.add(mesh(box(0.24, 0.018, 0.52), gloss(0x14171b, 0x454c56, 80), 0.36, -0.625, -0.25));
-    cockpit.add(mesh(new T.CylinderGeometry(0.032, 0.056, 0.09, 14), soft(0x191b1f), 0.36, -0.58, -0.32));   // leather boot
+    cockpit.add(mesh(new T.CylinderGeometry(0.032, 0.056, 0.09, 14), cSoft(0x191b1f), 0.36, -0.58, -0.32));   // leather boot
     cockpit.add(mesh(new T.TorusGeometry(0.056, 0.005, 8, 20), metal, 0.36, -0.615, -0.32));
     var lever = mesh(cyl(0.012, 0.015, 0.16, 8), metal, 0.36, -0.52, -0.32); lever.rotation.x = 0.18; cockpit.add(lever);
     var knob = mesh(new T.CapsuleGeometry(0.028, 0.036, 6, 14), gloss(0x1b1e23, 0x555c66, 60), 0.36, -0.435, -0.34); knob.rotation.x = 0.2; cockpit.add(knob);
-    cockpit.add(mesh(new T.CylinderGeometry(0.022, 0.022, 0.008, 14), metal, 0.36, -0.408, -0.348));
+    cockpit.add(mesh(new T.CylinderGeometry(0.02, 0.02, 0.006, 14), cSoft(0x525862), 0.36, -0.408, -0.348));
     // Illuminated PRND indicator dots beside the gear lever.
     gearLights = {};
     ["P", "R", "N", "D"].forEach(function (gKey, gi) {
@@ -376,8 +370,8 @@
       cockpit.add(mesh(box(0.014, 0.004, 0.014), gm, 0.28, -0.613, -0.39 + gi * 0.038));
       gearLights[gKey] = gm;
     });
-    cockpit.add(mesh(box(0.28, 0.1, 0.4), soft(0x282c33), 0.36, -0.58, 0.2));               // armrest
-    // Rear bench: cushion, back and three head rests.
+    cockpit.add(mesh(box(0.28, 0.1, 0.4), cSoft(0x282c33), 0.36, -0.58, 0.2));              // armrest
+    // Rear bench: cushion, back and three head rests with chrome rods.
     var rc = mesh(new T.CapsuleGeometry(0.1, 1.05, 4, 10), seat, 0.35, -0.84, 0.92); rc.rotation.z = Math.PI / 2; rc.scale.set(1.3, 1, 2.6); cockpit.add(rc);
     var rb = mesh(box(1.25, 0.62, 0.14), seat, 0.35, -0.47, 1.22); rb.rotation.x = 0.18; cockpit.add(rb);
     [-0.12, 0.35, 0.82].forEach(function (x) {
@@ -392,14 +386,14 @@
       [-0.05, 0.05].forEach(function (rx) { cockpit.add(mesh(cyl(0.008, 0.008, 0.16, 6), metal, x + rx, -0.09, 0.44)); });
     });
     // The instructor: rounded shapes, leaning into the seat, head turned a little towards the driver.
-    var shirt = soft(0x2d5d8a), skin = soft(0xe0b08a), trousers = soft(0x30343c);
+    var shirt = cSoft(0x2d5d8a), skin = cSoft(0xe0b08a), trousers = cSoft(0x30343c);
     var t = new T.Group(); t.position.set(0.72, 0, 0.12); cockpit.add(t);
     var body = mesh(new T.CapsuleGeometry(0.16, 0.3, 6, 14), shirt, 0, -0.5, 0.14); body.rotation.x = 0.12; body.scale.z = 0.7; t.add(body);
     t.add(mesh(new T.CylinderGeometry(0.045, 0.05, 0.1, 10), skin, 0, -0.2, 0.12));
     var head = new T.Group(); head.position.set(0, -0.08, 0.1); head.rotation.y = 0.4; t.add(head);
     head.add(mesh(new T.SphereGeometry(0.095, 18, 14), skin, 0, 0, 0));
-    var hair = mesh(new T.SphereGeometry(0.1, 18, 14), soft(0x5a3d26), 0, 0.025, 0.025); hair.scale.y = 0.95; head.add(hair);
-    [-0.033, 0.033].forEach(function (x) { head.add(mesh(new T.SphereGeometry(0.011, 8, 6), soft(0x222222), x, 0.005, -0.088)); });   // eyes
+    var hair = mesh(new T.SphereGeometry(0.1, 18, 14), cSoft(0x5a3d26), 0, 0.025, 0.025); hair.scale.y = 0.95; head.add(hair);
+    [-0.033, 0.033].forEach(function (x) { head.add(mesh(new T.SphereGeometry(0.011, 8, 6), cSoft(0x222222), x, 0.005, -0.088)); });   // eyes
     head.add(mesh(new T.SphereGeometry(0.016, 8, 6), skin, 0, -0.025, -0.095));                                                      // nose
     [-1, 1].forEach(function (sd) {
       var up = mesh(new T.CapsuleGeometry(0.045, 0.22, 4, 10), shirt, sd * 0.2, -0.47, 0.13); up.rotation.z = sd * 0.08; t.add(up);
@@ -408,7 +402,7 @@
       var thigh = mesh(new T.CapsuleGeometry(0.07, 0.3, 4, 10), trousers, sd * 0.09, -0.76, -0.08); thigh.rotation.x = Math.PI / 2; t.add(thigh);
       t.add(mesh(new T.CapsuleGeometry(0.06, 0.3, 4, 10), trousers, sd * 0.09, -0.95, -0.3));                 // shin
     });
-    var clip = mesh(box(0.16, 0.012, 0.22), soft(0xf2f2f2), 0, -0.68, -0.18); clip.rotation.x = -0.5; t.add(clip);   // clipboard
+    var clip = mesh(box(0.16, 0.012, 0.22), cSoft(0xf2f2f2), 0, -0.68, -0.18); clip.rotation.x = -0.5; t.add(clip);   // clipboard
   }
   function buildOwnCar() {
     ownCar = new T.Group();
@@ -426,7 +420,7 @@
     if (T.SRGBColorSpace) rt.texture.colorSpace = T.SRGBColorSpace;
     rt.texture.wrapS = T.RepeatWrapping; rt.texture.repeat.x = -1; rt.texture.offset.x = 1;   // a mirror shows things the other way round
     var g = new T.Group(); g.position.set(x, y, z); g.rotation.y = yaw * 0.4;
-    g.add(mesh(box(w + 0.028, h + 0.028, 0.028), soft(frame), 0, 0, -0.02));
+    g.add(mesh(box(w + 0.028, h + 0.028, 0.028), cSoft(frame), 0, 0, -0.02));
     if (x < 0 || x > 0.6) {
       g.add(mesh(box(w + 0.032, h + 0.032, 0.055), gloss(0xdc322c, 0xffb8b0, 85), 0, 0, -0.055));   // red mirror housing cap
     }
@@ -506,11 +500,11 @@
     x.fillStyle = "#111"; x.font = "800 " + (limit >= 100 ? 20 : 25) + "px system-ui, sans-serif"; x.fillText(String(limit), rx, ry + 4);
     // Centre digital display: speed, gear, trip distance, high-beam lamp and blinker arrows.
     x.fillStyle = kmh > limit + 5 ? "#ff5a4f" : kmh > limit ? "#ffc96b" : "#f4f6f8";
-    x.font = "800 72px system-ui, sans-serif"; x.fillText(String(Math.abs(kmh)), 320, 114);
-    x.fillStyle = "#8a94a0"; x.font = "600 18px system-ui, sans-serif"; x.fillText("km/h", 320, 158);
-    // Gear badge + trip distance along the bottom.
-    x.fillStyle = gearR ? "#ffc040" : "#0cd29d"; x.font = "800 22px system-ui, sans-serif"; x.fillText(gearR ? "R" : "D", 262, 194);
-    x.fillStyle = "#7c8692"; x.font = "600 16px system-ui, sans-serif"; x.fillText(tripTxt + " km", 342, 194);
+    x.font = "800 68px system-ui, sans-serif"; x.fillText(String(Math.abs(kmh)), 320, 102);
+    x.fillStyle = "#8a94a0"; x.font = "600 17px system-ui, sans-serif"; x.fillText("km/h", 320, 144);
+    // Gear badge + trip distance lifted cleanly above the steering wheel rim.
+    x.fillStyle = gearR ? "#ffc040" : "#0cd29d"; x.font = "800 21px system-ui, sans-serif"; x.fillText(gearR ? "R" : "D", 268, 174);
+    x.fillStyle = "#9aa5b2"; x.font = "600 16px system-ui, sans-serif"; x.fillText(tripTxt + " km", 342, 174);
     if (high) { x.fillStyle = "#3f8cff"; x.font = "800 24px system-ui, sans-serif"; x.fillText("≡D", 320, 34); }
     [-1, 1].forEach(function (d) {
       var lit = blink === d && on, ax = d < 0 ? 236 : 404;
@@ -519,11 +513,19 @@
     });
     clusterTex.needsUpdate = true;
   }
-  // Live infotainment screen in the centre stack: street name, next turn and weather/temp.
+  // Live infotainment screen in the centre stack: synced 1:1 with the green GPS card whenever GPS is active.
   function drawInfoScreen(G, pc) {
     var street = G.street || (pc.st && pc.st.street) || G.lesson.name || "Övningskörning";
-    var pend = G.course.pending, arr = "↑", sub = "Följ vägen";
-    if (pend && pend.s0 - G.p.s < 200) {
+    var hud = G.gps && G.gpsHud ? G.gpsHud : null;
+    var pend = G.course.pending, arr = "↑", sub = "Följ vägen", line2 = street;
+    if (hud) {
+      arr = hud.arr;
+      if (hud.done) { sub = "Framme!"; line2 = hud.street || G.gps; }
+      else {
+        sub = (hud.exit ? "Avfart " + hud.exit : hud.turn === 1 ? "Höger" : hud.turn === -1 ? "Vänster" : "Rakt fram") + " · " + hud.dist;
+        line2 = hud.street || street;
+      }
+    } else if (pend && pend.s0 - G.p.s < 200) {
       var dm = Math.max(10, Math.round(Math.max(0, pend.s0 - G.p.s) / 10) * 10);
       if (pend.kind === "round") {
         arr = pend.st.turn ? "↺" : "⟳" + pend.want;
@@ -534,31 +536,27 @@
       }
     } else if (G.gps) sub = "Till " + G.gps;
     var temp = snowy ? "−2°C" : rainy ? "8°C" : night ? "6°C" : "15°C";
-    var key = street + "|" + arr + "|" + sub + "|" + temp;
+    var key = line2 + "|" + arr + "|" + sub + "|" + temp;
     if (key === infoKey) return;
     infoKey = key;
     var x = infoCv.getContext("2d"), W = 320, H = 192;
     var bg = x.createLinearGradient(0, 0, 0, H);
     bg.addColorStop(0, "#102230"); bg.addColorStop(1, "#0a1620");
     x.fillStyle = bg; x.fillRect(0, 0, W, H);
-    // Subtle map grid lines in the background.
     x.strokeStyle = "rgba(120,180,210,0.12)"; x.lineWidth = 2;
     x.beginPath(); x.moveTo(0, 128); x.lineTo(W, 128); x.moveTo(210, 42); x.lineTo(210, H); x.moveTo(95, 42); x.lineTo(135, H); x.stroke();
-    // Top bar.
     x.fillStyle = "rgba(0,0,0,0.35)"; x.fillRect(0, 0, W, 34);
     x.fillStyle = "#8fd8c3"; x.font = "700 15px system-ui, sans-serif"; x.textAlign = "left"; x.textBaseline = "middle";
     x.fillText("NAV", 14, 18);
     x.fillStyle = "#b8c6d2"; x.font = "600 15px system-ui, sans-serif"; x.textAlign = "right";
     x.fillText(temp, W - 14, 18);
-    // Turn arrow badge + instruction.
     x.fillStyle = "#0cd29d"; x.fillRect(16, 52, 58, 58);
-    x.fillStyle = "#06221b"; x.font = "900 32px system-ui, sans-serif"; x.textAlign = "center";
-    x.fillText(arr, 45, 84);
-    x.fillStyle = "#f2f5f8"; x.font = "700 21px system-ui, sans-serif"; x.textAlign = "left";
-    x.fillText(sub.slice(0, 22), 88, 74);
+    x.fillStyle = "#06221b"; x.font = "900 30px system-ui, sans-serif"; x.textAlign = "center";
+    x.fillText(arr, 45, 83);
+    x.fillStyle = "#f2f5f8"; x.font = "700 20px system-ui, sans-serif"; x.textAlign = "left";
+    x.fillText(sub.slice(0, 22), 88, 73);
     x.fillStyle = "#8ea6b8"; x.font = "600 15px system-ui, sans-serif";
-    x.fillText(street.slice(0, 26), 88, 102);
-    // Road ribbon preview at bottom.
+    x.fillText(line2.slice(0, 26), 88, 101);
     x.fillStyle = "#1d384c"; x.fillRect(16, 132, W - 32, 42);
     x.fillStyle = "#0cd29d"; x.fillRect(26, 150, W - 52, 6);
     infoTex.needsUpdate = true;
@@ -679,15 +677,25 @@
   var mapPieces = 0, G3 = null;
   function buildMapRoads(api, A, p) {
     if (mapRoads) mapRoads.forEach(drop);
-    var walk = [], asph = [], cyc = [], foot = [], rbal = [], rail = [], r = MAP_R + 150;
+    var walk = [], asph = [], cyc = [], foot = [], rbal = [], rail = [], parkPos = [], watPos = [], r = MAP_R + 150;
     // Draw every map road (including the driven one) below the opaque painted ground plane (y = 0),
     // so the road ahead continues seamlessly out to 500 m instead of cutting off into grass at ~100 m.
     A.edges.concat(A.lines || []).forEach(function (e) {
       var P = e.dpts || e.pts;   // as the map has it: a roundabout's ring, and the roads ending at it
       if (!P.some(function (q) { return Math.abs(q.x - p.x) < r && Math.abs(q.y - p.y) < r; })) return;
-      var w = api.roadWidth(e), wk = api.walkWidth(e);
+      var w = api.roadWidth(e), wk = e.ring ? 0 : api.walkWidth(e);
       if (wk > 0) ribbon(walk, P, w + wk, -0.19);
       ribbon(asph, P, w, -0.14);
+    });
+    // Distant parking lots and rivers/water (past the 95 m painted ground square), so parked cars never sit on grass.
+    (A.lands || []).forEach(function (l) {
+      if ((l.k !== "parking" && l.k !== "water") || l.pts.length < 3) return;
+      if (l.bb[2] < p.x - r || l.bb[0] > p.x + r || l.bb[3] < p.y - r || l.bb[1] > p.y + r) return;
+      var dst = l.k === "parking" ? parkPos : watPos, yL = l.k === "parking" ? -0.21 : -0.22;
+      var tris = T.ShapeUtils.triangulateShape(l.pts.map(function (q) { return new T.Vector2(q.x, q.y); }), []);
+      tris.forEach(function (tr) {
+        tr.forEach(function (ix) { dst.push(l.pts[ix].x, yL, l.pts[ix].y); });
+      });
     });
     (A.paths || []).forEach(function (pt) {
       if (pt.bb[2] < p.x - r || pt.bb[0] > p.x + r || pt.bb[3] < p.y - r || pt.bb[1] > p.y + r) return;
@@ -699,6 +707,8 @@
       ribbon(rbal, rl.pts, 4.2, -0.18); ribbon(rail, rl.pts, 1.6, -0.15);
     });
     mapRoads = [flatMesh(walk, api.COL.walk), flatMesh(asph, api.COL.asph)];
+    if (parkPos.length) mapRoads.push(flatMesh(parkPos, "#646970"));
+    if (watPos.length) mapRoads.push(flatMesh(watPos, "#336e9e"));
     if (cyc.length) mapRoads.push(flatMesh(cyc, "#7a5b54"));
     if (foot.length) mapRoads.push(flatMesh(foot, "#b8b3a6"));
     if (rbal.length) mapRoads.push(flatMesh(rbal, "#8a8074"));
@@ -874,6 +884,42 @@
           t.forEach(function (ix) { pos.push(P[ix].x, H, P[ix].y); nrm.push(0, 1, 0); col.push(rc.r, rc.g, rc.b); });
         });
       }
+      // Swedish front-yard fence (trästaket) or trimmed hedge (häck) facing the nearest street on residential villas.
+      if (!isShed && !isInd && !isChurch && big >= 55 && big < 280 && api.onStreet && (h.id % 6 !== 0)) {
+        var bestE = null, bestSc = -1;
+        for (i = 0; i < n; i++) {
+          var ea = P[i], eb = P[(i + 1) % n], edx = eb.x - ea.x, edy = eb.y - ea.y, elen = Math.hypot(edx, edy);
+          if (elen < 4.5 || elen > 24) continue;
+          var emx = (ea.x + eb.x) * 0.5, emz = (ea.y + eb.y) * 0.5;
+          var eox = edy / elen * sgn, eoz = -edx / elen * sgn;
+          var nearRoad = api.onStreet(A, emx + eox * 7, emz + eoz * 7, 3.5) || api.onStreet(A, emx + eox * 12, emz + eoz * 12, 4.0);
+          var sc = (nearRoad ? 100 : 0) + elen;
+          if (sc > bestSc) { bestSc = sc; bestE = { a: ea, b: eb, dx: edx, dy: edy, len: elen, mx: emx, mz: emz, ox: eox, oz: eoz }; }
+        }
+        if (bestE) {
+          if (!busParts) busParts = { box: new T.BoxGeometry(1, 1, 1).toNonIndexed() };
+          var fa = Math.atan2(bestE.dy, bestE.dx), fca = Math.cos(fa), fsa = Math.sin(fa);
+          var offD = 3.2;
+          var fx0 = bestE.mx + bestE.ox * offD, fz0 = bestE.mz + bestE.oz * offD;
+          if (api.onStreet(A, fx0, fz0, 1.4)) { offD = 2.0; fx0 = bestE.mx + bestE.ox * offD; fz0 = bestE.mz + bestE.oz * offD; }
+          var e1x = fx0 - fca * bestE.len * 0.44, e1z = fz0 - fsa * bestE.len * 0.44;
+          var e2x = fx0 + fca * bestE.len * 0.44, e2z = fz0 + fsa * bestE.len * 0.44;
+          if (!api.onStreet(A, fx0, fz0, 1.3) && !api.onStreet(A, e1x, e1z, 1.1) && !api.onStreet(A, e2x, e2z, 1.1)) {
+            var useFence = (h.id % 9) < 5;
+            if (useFence) {
+              var fenceC = new T.Color([0xf0ede6, 0x96382e, 0x8a6d4f][h.id % 3]);
+              pushPart(pos, nrm, col, busParts.box, fx0, 0, fz0, fca, fsa, 0, 0.80, 0, bestE.len * 0.90, 0.14, 0.08, fenceC);
+              pushPart(pos, nrm, col, busParts.box, fx0, 0, fz0, fca, fsa, 0, 0.42, 0, bestE.len * 0.90, 0.14, 0.08, fenceC);
+              for (var fp = -bestE.len * 0.44; fp <= bestE.len * 0.45; fp += 1.4) {
+                pushPart(pos, nrm, col, busParts.box, fx0, 0, fz0, fca, fsa, fp, 0.54, 0, 0.13, 1.08, 0.11, fenceC);
+              }
+            } else {
+              var hCol = new T.Color(h.id % 2 ? 0x2e5c2b : 0x3b6e33);
+              pushPart(pos, nrm, col, busParts.box, fx0, 0, fz0, fca, fsa, 0, 0.58, 0, bestE.len * 0.92, 1.16, 0.68, hCol);
+            }
+          }
+        }
+      }
     });
     // Swedish trees (gran, tall, björk, lövträd), merged into the tile mesh.
     var tr = api.treesNear(A, tx * TILE + TILE / 2, ty * TILE + TILE / 2, TILE / 2).filter(function (t) {
@@ -891,7 +937,13 @@
     tr.forEach(function (t) {
       if (t.hide) { hidden++; return; }
       var kind = t.kind || (t.sp ? "spruce" : "leaf"), parts;
-      if (kind === "spruce") {
+      if (kind === "bush") {
+        var bc = new T.Color([0x36652c, 0x437835, 0x2f5a2b, 0x4f843a][t.id % 4]);
+        parts = [
+          [treeParts.crown, t.r * 0.95, t.r * 0.72, t.r * 0.55, bc, 0, 0],
+          [treeParts.crown, t.r * 0.65, t.r * 0.55, t.r * 0.48, bc, t.r * 0.45, t.r * 0.22]
+        ];
+      } else if (kind === "spruce") {
         parts = [
           [treeParts.trunk, 1.1, 1.6, 0.8, brown, 0, 0],
           [treeParts.spruce, t.r * 0.92, t.r * 2.5, t.r * 1.25 + 1.1, spruceLo, 0, 0],
@@ -1078,8 +1130,9 @@
     var hgt = d.h || 5 + rnd * 5, g = new T.Group();
     // A unit box stretched to size: houses vary, and one shared shape keeps memory flat on a long drive.
     var walls = mesh(box(1, 1, 1), mat(d.c), 0, hgt / 2, 0); walls.scale.set(d.dep, hgt, d.len); g.add(walls);
-    var roof = mesh(new T.ConeGeometry(Math.SQRT1_2, 1, 4), mat(d.roof), 0, hgt + 1.1, 0);
-    roof.rotation.y = Math.PI / 4; roof.scale.set(d.dep, 2.2, d.len); g.add(roof);
+    if (!geos.roof4) { var rg = new T.ConeGeometry(Math.SQRT1_2, 1, 4); rg.rotateY(Math.PI / 4); geos.roof4 = keep(rg); }
+    var roof = mesh(geos.roof4, mat(d.roof), 0, hgt + 1.1, 0);
+    roof.scale.set(d.dep, 2.2, d.len); g.add(roof);
     // Windows with white frames on the road side; some are lit after dark.
     var side = d.u > 0 ? -1 : 1, win = mat(0x34404e), lit = mat(0xffd98a, true), frame = mat(0xeeeae0), fx = side * (d.dep / 2 + 0.02);
     function addWin(y, z) {
@@ -1150,6 +1203,21 @@
     }
     if (pc.env === "stad") {
       var edge = (st.eR != null ? st.eR : 1.75) + (pc.parking ? 2.5 : 0) + 0.5;
+      // Classic Swedish white-and-black street-name sign at the start of named real streets.
+      if (st.real && st.street && L > 22) {
+        var qs = at(edge + 0.35, 5), sg = new T.Group();
+        sg.add(mesh(cyl(0.035, 0.04, 2.5, 6), mat(0x8a8e94), 0, 1.25, 0));
+        var stCv = document.createElement("canvas"); stCv.width = 256; stCv.height = 64;
+        var sx = stCv.getContext("2d");
+        sx.fillStyle = "#f4f4ee"; sx.fillRect(0, 0, 256, 64);
+        sx.strokeStyle = "#1a1e24"; sx.lineWidth = 6; sx.strokeRect(4, 4, 248, 56);
+        sx.fillStyle = "#111418"; sx.font = "800 28px system-ui, sans-serif"; sx.textAlign = "center"; sx.textBaseline = "middle";
+        sx.fillText(st.street.slice(0, 16), 128, 34);
+        var stTex = new T.CanvasTexture(stCv); if (T.SRGBColorSpace) stTex.colorSpace = T.SRGBColorSpace;
+        var plate = new T.Mesh(new T.PlaneGeometry(1.45, 0.36), new T.MeshBasicMaterial({ map: stTex, side: T.DoubleSide }));
+        plate.position.set(0, 2.55, 0.02); sg.add(plate);
+        place(sg, qs.x, qs.y, qs.a);
+      }
       for (var w = 12; w < L - 8; w += 32) {
         var q = at(edge, w), lamp = new T.Group();
         lamp.add(mesh(cyl(0.06, 0.08, 6, 6), mat(0x55595e), 0, 3, 0));
@@ -1242,22 +1310,27 @@
     return g;
   }
 
-  // Traffic lights at each corner of a junction with signals.
+  // Traffic lights at each corner of a junction with signals, plus a Swedish far-left repeater for the driver.
   function buildLights(api, pc) {
     var set = { pc: pc, groups: [], lamps: [] };
-    [270, 0, 90, 180].forEach(function (arm) {
-      var r = api.rot({ x: api.HW + 1.2, y: -api.JH - 1 }, arm - 270), q = api.toG(pc.C, r.x, r.y);
+    function addOne(q, rotY, arm) {
       var g = new T.Group();
-      g.add(mesh(new T.CylinderGeometry(0.06, 0.06, 2.6, 6), mat(0x55595e), 0, 1.3, 0));
-      g.add(mesh(box(0.4, 1.1, 0.3), mat(0x15181c), 0, 3.0, 0));
+      g.add(mesh(new T.CylinderGeometry(0.06, 0.06, 2.8, 6), mat(0x55595e), 0, 1.4, 0));
+      g.add(mesh(box(0.44, 1.22, 0.3), mat(0x15181c), 0, 3.15, 0));
       var lamps = [0xff3b30, 0xffcc00, 0x34c759].map(function (col, i) {
         var m = new T.MeshBasicMaterial({ color: 0x333a40 });
-        var l = mesh(new T.CylinderGeometry(0.13, 0.13, 0.05, 10), m, 0, 3.35 - i * 0.34, 0.17); l.rotation.x = Math.PI / 2; g.add(l);
+        var l = mesh(new T.CylinderGeometry(0.15, 0.15, 0.06, 12), m, 0, 3.54 - i * 0.38, 0.17); l.rotation.x = Math.PI / 2; g.add(l);
         return { m: m, on: col };
       });
-      g.position.set(q.x, 0, q.y); g.rotation.y = -(pc.C.a + (270 - arm) * Math.PI / 180); scene.add(g);
+      g.position.set(q.x, 0, q.y); g.rotation.y = rotY; scene.add(g);
       set.groups.push(g); set.lamps.push({ arm: arm, lamps: lamps });
+    }
+    [270, 0, 90, 180].forEach(function (arm) {
+      var r = api.rot({ x: api.HW + 1.2, y: -api.JH - 1 }, arm - 270), q = api.toG(pc.C, r.x, r.y);
+      addOne(q, -(pc.C.a + (270 - arm) * Math.PI / 180), arm);
     });
+    // Far-left repeater signal facing our entry lane (standard at Swedish signalised crossings).
+    addOne(api.toG(pc.C, -api.HW - 1.5, api.JH + 1.2), -pc.C.a, 270);
     lightSets.push(set);
   }
   function updateLights(api) {

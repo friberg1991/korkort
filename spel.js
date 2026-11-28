@@ -30,7 +30,7 @@
   }
   function headingOf(dx, dy) { return Math.atan2(dx, -dy); }
   function angDiff(a, b) { var d = a - b; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; }
-  function rng(seed) { var x = seed * 9301 + 49297; return function () { x = (x * 9301 + 49297) % 233280; return x / 233280; }; }
+  function rng(seed) { var x = ((seed * 9301 + 49297) % 233280 + 233280) % 233280; return function () { x = (x * 9301 + 49297) % 233280; return x / 233280; }; }
   function rot(p, deg) { var c = Math.cos(deg * DEG), s = Math.sin(deg * DEG); return { x: p.x * c - p.y * s, y: p.x * s + p.y * c }; }
 
   // A polyline with distances, in world or local coordinates.
@@ -314,10 +314,11 @@
     }
     return inside;
   }
-  function hideMapHouses(A, pts) {
+  function hideMapHouses(A, pts, margin) {
+    var m = margin != null ? margin : 3.3;
     pts.forEach(function (q) {
-      mapHousesNear(A, q.x, q.y, 7).forEach(function (h) { if (nearHouse(h, q, 3.3)) { h.hide = true; A.hideVer = (A.hideVer || 0) + 1; } });
-      mapTreesNear(A, q.x, q.y, 7).forEach(function (t) { if (Math.hypot(t.x - q.x, t.y - q.y) < t.r + 3.0) t.hide = true; });
+      mapHousesNear(A, q.x, q.y, 60).forEach(function (h) { if (!h.hide && nearHouse(h, q, m)) { h.hide = true; A.hideVer = (A.hideVer || 0) + 1; } });
+      mapTreesNear(A, q.x, q.y, 10).forEach(function (t) { if (!t.hide && Math.hypot(t.x - q.x, t.y - q.y) < t.r + 3.0) t.hide = true; });
     });
   }
   // Street segments by 60 m square, for asking quickly whether a spot is on a street.
@@ -354,13 +355,22 @@
       var r = rng(h.id % 100000 + 7), rad = 0;
       h.pts.forEach(function (q) { rad = Math.max(rad, Math.hypot(q.x - h.cx, q.y - h.cy)); });
       if (rad > 48) return;
-      var n = rad > 25 ? (r() < 0.3 ? 1 : r() < 0.7 ? 2 : 3) : (r() < 0.1 ? 0 : r() < 0.3 ? 1 : r() < 0.55 ? 2 : r() < 0.82 ? 3 : 4);
+      var n = rad > 25 ? (r() < 0.25 ? 1 : r() < 0.65 ? 2 : 3) : (r() < 0.2 ? 1 : r() < 0.55 ? 2 : r() < 0.85 ? 3 : 4);
       for (var i = 0; i < n; i++) {
         var ang = r() * Math.PI * 2, d = rad + 2.5 + r() * 9, kind = pickSpecies(r, false);
         var t = { x: h.cx + Math.cos(ang) * d, y: h.cy + Math.sin(ang) * d, r: 1.7 + r() * 1.6, kind: kind, sp: kind === "spruce", id: h.id * 3 + i };
         if (onStreet(A, t.x, t.y, t.r + 0.4)) continue;
         if (mapHousesNear(A, t.x, t.y, 20, true).some(function (o) { return nearHouse(o, t, t.r * 0.65); })) continue;
         out.push(t);
+      }
+      // Garden bushes & shrubs near house corners for lush Swedish yards.
+      var nb = rad > 25 ? 1 : 2 + Math.floor(r() * 2);
+      for (var bi = 0; bi < nb; bi++) {
+        var bang = r() * Math.PI * 2, bd = rad + 1.4 + r() * 5.5;
+        var b = { x: h.cx + Math.cos(bang) * bd, y: h.cy + Math.sin(bang) * bd, r: 0.75 + r() * 0.65, kind: "bush", id: h.id * 5 + bi + 100 };
+        if (onStreet(A, b.x, b.y, b.r + 0.5)) continue;
+        if (mapHousesNear(A, b.x, b.y, 16, true).some(function (o) { return nearHouse(o, b, b.r * 0.45); })) continue;
+        out.push(b);
       }
     });
     forestTrees(A, k, out);
@@ -400,13 +410,15 @@
     var xy = k.split(",").map(Number), x0 = xy[0] * 60, y0 = xy[1] * 60;
     var all = landsNear(A, x0, y0, x0 + 60, y0 + 60), ls = all.filter(function (l) { return l.k === "forest" || l.k === "scrub" || l.k === "park"; });
     var r = rng(xy[0] * 7919 + xy[1] * 104729 + 3);
-    // Grass the map says nothing about (verges, yards, between blocks): trees well off the streets.
-    for (var sx = 0; sx < 60; sx += 15) for (var sy = 0; sy < 60; sy += 15) {
-      if (r() > 0.34) continue;
-      var skind = pickSpecies(r, false);
-      var st = { x: x0 + sx + r() * 14, y: y0 + sy + r() * 14, r: 1.7 + r() * 1.6, kind: skind, sp: skind === "spruce", id: Math.floor(r() * 1e6) };
-      if (all.some(function (q) { return inPoly(q.pts, st.x, st.y); }) || onStreet(A, st.x, st.y, st.r + 2.4)) continue;
-      if (mapHousesNear(A, st.x, st.y, 20, true).some(function (o) { return nearHouse(o, st, st.r + 0.8); })) continue;
+    // Grass the map says nothing about (verges, yards, between blocks): lush trees and shrubs off the streets.
+    for (var sx = 0; sx < 60; sx += 14) for (var sy = 0; sy < 60; sy += 14) {
+      var roll = r();
+      if (roll > 0.52) continue;
+      var isBush = roll > 0.36;
+      var skind = isBush ? "bush" : pickSpecies(r, false);
+      var st = { x: x0 + sx + r() * 13, y: y0 + sy + r() * 13, r: isBush ? (0.8 + r() * 0.65) : (1.7 + r() * 1.6), kind: skind, sp: skind === "spruce", id: Math.floor(r() * 1e6) };
+      if (all.some(function (q) { return inPoly(q.pts, st.x, st.y); }) || onStreet(A, st.x, st.y, st.r + (isBush ? 1.6 : 2.4))) continue;
+      if (mapHousesNear(A, st.x, st.y, 20, true).some(function (o) { return nearHouse(o, st, st.r + 0.7); })) continue;
       out.push(st);
     }
     if (!ls.length) return;
@@ -448,8 +460,13 @@
         if (r() > 0.42) continue;
         var px = gx + (r() - 0.5) * 1.4, py = gy + (r() - 0.5) * 1.4;
         if (!inPoly(lot.pts, px, py)) continue;
-        if (!inPoly(lot.pts, px + sa * 2.2, py - ca * 2.2) || !inPoly(lot.pts, px - sa * 2.2, py + ca * 2.2)) continue;
-        if (onStreet(A, px, py, 2.5)) continue;
+        // Keep all four corners strictly inside the parking lot polygon so cars never overhang onto grass.
+        var okLot = true;
+        [[-1.1, -2.3], [1.1, -2.3], [-1.1, 2.3], [1.1, 2.3]].forEach(function (c) {
+          if (!inPoly(lot.pts, px + c[0] * ca + c[1] * sa, py + c[0] * sa - c[1] * ca)) okLot = false;
+        });
+        if (!okLot) continue;
+        if (onStreet(A, px, py, 3.0)) continue;
         if (mapHousesNear(A, px, py, 16, true).some(function (o) { return nearHouse(o, { x: px, y: py }, 2.6); })) continue;
         out.push({ x: px, y: py, a: ang + (r() < 0.5 ? 0 : Math.PI), color: PARK_COLS[Math.floor(r() * PARK_COLS.length)], id: Math.floor(r() * 1e6) });
       }
@@ -497,11 +514,14 @@
       }
     }
     var es = part === "things" ? [] : mapEdgesNear(A, x, y, r, all);
+    var activeRbs = all ? [] : G.course.pieces.filter(function (pc) { return pc.kind === "round" && !pc.st.turn; });
     ctx.lineCap = "round"; ctx.lineJoin = "round";
     [[COL.walk, 1], [COL.asph, 0]].forEach(function (pass) {
       if (part && (part === "ground") !== (pass[1] === 1)) return;
       ctx.strokeStyle = pass[0];
       es.forEach(function (e) {
+        // Roundabout rings drawn by drawRound should not have OSM sidewalks or ring asphalt cutting across them.
+        if (e.ring && (pass[1] === 1 || activeRbs.some(function (rb) { var q = e.pts[0]; return Math.hypot(q.x - rb.C.x, q.y - rb.C.y) < rb.g.outer + 18; }))) return;
         var wk = mapWalk(e);
         if (pass[1] && !wk) return;
         ctx.lineWidth = mapRoadWidth(e) + pass[1] * wk; ctx.beginPath();
@@ -579,10 +599,21 @@
       return !homes.some(function (h) { return f.corners.some(function (c) { return inFrame2(h, c, 0.3); }) || h.corners.some(function (c) { return inFrame2(f, c, 0.3); }); });
     });
     // The new road, and the junction after it, clear away houses placed earlier that they run over.
-    var mine = [];
-    for (var t = 0; t <= pc.len; t += 3) mine.push(pc.at(-1.75, t));
-    pc.course.pieces.forEach(function (q) { if (q.index > pc.index) mine = mine.concat(piecePoints(q)); });
-    if (MA) hideMapHouses(MA, mine);
+    var mine = [], roadEdges = [];
+    for (var t = 0; t <= pc.len; t += 3) {
+      mine.push(pc.at(-1.75, t));
+      roadEdges.push(pc.at(0, t), pc.at(eR(pc), t), pc.at(eL(pc), t));
+    }
+    pc.course.pieces.forEach(function (q) {
+      if (q.index > pc.index) {
+        mine = mine.concat(piecePoints(q));
+        if (MA && q.kind === "junction") roadEdges.push(q.C);
+      }
+    });
+    if (MA) {
+      hideMapHouses(MA, roadEdges, 1.35);
+      hideMapHouses(MA, mine, 2.4);
+    }
     pc.course.pieces.forEach(function (q) {
       if (q === pc || !q._decor) return;
       q._decor.forEach(function (d) {
@@ -819,9 +850,9 @@
     document.getElementById("hb").hidden = L.weather !== "night";
     G.rec = []; G.recT = 0; G.p.high = false; G.p.gear = "D"; G.aquaT = 0;
     document.getElementById("rv").hidden = !L.reverse;
-    document.getElementById("osm").hidden = !L.real;
-    G.gps = L.real ? realDest : null; G.gpsKey = null; G.nhKey = null;
+    G.gps = L.real ? realDest : null; G.gpsKey = null; G.gpsHud = null; G.nhKey = null;
     document.getElementById("mini").hidden = !L.real; miniSize();
+    document.getElementById("osm").hidden = !L.real || !document.getElementById("mini").hidden;
     gameEl.classList.toggle("withMini", !!L.real);
     if (L.real && realArea && realArea.grid) { Object.keys(realArea.grid).forEach(function (k) { realArea.grid[k].forEach(function (h) { h.hide = false; }); }); realArea.hideVer = 0; }
     document.getElementById("gps").hidden = !G.gps;
@@ -1495,7 +1526,7 @@
     pc.dir = dir; pc.armIdx = pc.st.jx ? idx : null;
     pc.poly = polyG(pc.C, myPath(pc, dir, idx));
     pc.len = pc.poly.len; pc.open = false;
-    if (dir !== 0) p.blink = 0;
+    p.blink = 0;
     G.course.close(pc);
     p.s = project(pc.s0 + pc.len); p.d = sideOf(p.s); G.prevS = p.s; G.lane = null;
   }
@@ -1614,7 +1645,9 @@
       pc.started = true;
       (st.ahead || []).forEach(function (a) {
         var vtAt = a.queue ? queueFn(pc, a) : a.brakeAt ? brakeFn(pc, a) : null;
-        var car = new PathCar({ s: pc.s0 + a.s + (a.brakeAt || a.queue ? 0 : (Math.random() * 2 - 1) * 15), d: a.d != null ? a.d : a.kind === "bike" ? 1.15 : a.kind === "horse" ? 1.25 : 0, v: a.v * (a.brakeAt || a.queue ? 1 : 0.9 + Math.random() * 0.2) / KMH, kind: a.kind || "car", color: a.color, vtAt: vtAt, ttl: a.ttl ? pc.s0 + a.ttl : 0 });
+        var bikeD = Math.min(1.15, eR(pc) - 0.55);
+        if (st.my === 2 && st.opp) bikeD = eR(pc) - 0.65;
+        var car = new PathCar({ s: pc.s0 + a.s + (a.brakeAt || a.queue ? 0 : (Math.random() * 2 - 1) * 15), d: a.d != null ? a.d : a.kind === "bike" ? bikeD : a.kind === "horse" ? 1.25 : 0, v: a.v * (a.brakeAt || a.queue ? 1 : 0.9 + Math.random() * 0.2) / KMH, kind: a.kind || "car", color: a.color, vtAt: vtAt, ttl: a.ttl ? pc.s0 + a.ttl : 0 });
         if (a.brakeAt) car.suddenAt = pc.s0 + a.brakeAt;
         G.npcs.push(car);
       });
@@ -1630,8 +1663,8 @@
       if (!pc[key] && t >= pc["onAt" + i]) {
         pc[key] = true;
         var s = Math.min(p.s + 200 + Math.random() * 60, course.endS - 4), spc = course.pieceAt(s);
-        if (s - p.s > 60 && spc && (spc.kind === "road" || spc.kind === "mv") && spc.st.opp !== 0) {
-          var od = spc.kind === "mv" ? (Math.random() < 0.5 ? -14.35 : -17.85) : spc.st.opp === 2 && Math.random() < 0.5 ? -7 : -3.5;
+        if (s - p.s > 40 && spc && (spc.kind === "road" || spc.kind === "mv") && spc.st.opp !== 0) {
+          var od = spc.kind === "mv" ? (Math.random() < 0.5 ? -14.35 : -17.85) : spc.st.opp === 2 && Math.random() < 0.5 ? -7 : Math.max(eL(spc) + 1.15, -3.5);
           G.npcs.push(new PathCar({ s: s, d: od, dir: -1, v: (spc.limit - 14 + Math.random() * 12) / KMH }));
         }
       }
@@ -1692,10 +1725,31 @@
         wk.lo = pc.s0 + 4; wk.hi = pc.s0 + pc.len - 4; G.npcs.push(wk);
       }
     }
+    // Real cyclists riding strictly along real OSM cycleways nearby (never on grass or car lanes).
+    var A = mapArea();
+    if (A && A.paths && A.paths.length && (!G.cycT || G.t - G.cycT > 6)) {
+      G.cycT = G.t;
+      var curCyc = G.npcs.filter(function (n) { return n.mode === "poly" && n.kind === "bike"; }).length;
+      if (curCyc < 3) {
+        var cands = A.paths.filter(function (pt) {
+          return pt.k === "cycleway" && pt.pts.length >= 2 && pt.bb[2] > p.x - 130 && pt.bb[0] < p.x + 130 && pt.bb[3] > p.y - 130 && pt.bb[1] < p.y + 130;
+        });
+        if (cands.length) {
+          var chosen = cands[Math.floor(Math.random() * cands.length)];
+          var cpts = Math.random() < 0.5 ? chosen.pts.slice() : chosen.pts.slice().reverse();
+          var cpoly = new Poly(cpts);
+          if (cpoly.len > 25) {
+            var cyc = new PolyCar({ poly: cpoly, t: Math.random() * Math.min(20, cpoly.len * 0.3), v: 4.5, vt: 4.5, kind: "bike", prio: false, stopT: -1 });
+            cyc.hl = 0.9; cyc.hw = 0.35;
+            G.npcs.push(cyc);
+          }
+        }
+      }
+    }
     if (!lvT || t < 0 || t > pc.len) return;
     pc.extraT = (pc.extraT || 0) - dt;
     if (pc.extraT > 0) return;
-    pc.extraT = (lvT === 1 ? 8 : 4) * (0.7 + Math.random() * 0.6);
+    pc.extraT = (lvT === 1 ? 7 : 3.5) * (0.7 + Math.random() * 0.6);
     var course = G.course, s = Math.min(p.s + 230, course.endS - 4), spc = course.pieceAt(s);
     if (pc.kind === "mv") {
       if (spc && spc.kind === "mv") G.npcs.push(new PathCar({ s: s, d: Math.random() < 0.5 ? -14.35 : -17.85, dir: -1, v: (100 + Math.random() * 20) / KMH }));
@@ -1703,9 +1757,9 @@
       if (free && Math.random() < 0.6) G.npcs.push(new PathCar({ s: p.s - 110, d: -3.5, v: 125 / KMH }));
       return;
     }
-    if (s - p.s < 80 || !spc || spc.kind !== "road" || spc.st.opp === 0) return;
+    if (s - p.s < 45 || !spc || spc.kind !== "road" || spc.st.opp === 0) return;
     var busy = G.npcs.some(function (o) { return o.mode === "path" && o.dir < 0 && Math.abs(o.s - s) < 30; });
-    if (!busy) G.npcs.push(new PathCar({ s: s, d: spc.st.opp === 2 && Math.random() < 0.5 ? -7 : -3.5, dir: -1, v: (spc.limit - 6) / KMH }));
+    if (!busy) G.npcs.push(new PathCar({ s: s, d: spc.st.opp === 2 && Math.random() < 0.5 ? -7 : Math.max(eL(spc) + 1.15, -3.5), dir: -1, v: (spc.limit - 6) / KMH }));
   }
   function signRoad(pc, dt, t) {
     var st = pc.st, p = G.p;
@@ -1921,11 +1975,13 @@
       curH = best;
     }
     var L = new Poly(raw);
-    if (L.len < startDist + (inward ? 10 : 6)) return null;
+    if (L.len < startDist + (inward ? 8 : 5)) return null;
+    // Stay strictly inside the asphalt on narrow streets and centre on 1-lane one-way streets.
+    var rw = mapRoadWidth(h.e), laneOff = h.e.ow !== 0 && (parseInt(h.e.tags && h.e.tags.lanes, 10) || 1) < 2 ? 0 : Math.min(1.75, Math.max(0.85, rw / 2 - 1.05));
     var end = Math.min(L.len, maxLen), n = Math.max(2, Math.ceil((end - startDist) / 4)), out = [], sign = inward ? -1 : 1;
     for (var k = 0; k <= n; k++) {
       var q = L.at(startDist + (end - startDist) * k / n);
-      out.push({ x: q.x + Math.cos(q.a) * 1.75 * sign, y: q.y + Math.sin(q.a) * 1.75 * sign });
+      out.push({ x: q.x + Math.cos(q.a) * laneOff * sign, y: q.y + Math.sin(q.a) * laneOff * sign });
     }
     if (inward) out.reverse();
     return out;
@@ -2022,6 +2078,11 @@
     if (st.ctrl === "stopp") {
       var f = front();
       if (f > pc.s0 - 12 && f < pc.s0 + 0.5 && p.v < 0.2) pc.stopped = true;
+    }
+    // Auto-cancel turn signal once the car finishes turning through the junction.
+    if (!pc.open && !pc.blinkDone && p.s > pc.s0 + pc.len) {
+      pc.blinkDone = true;
+      if (p.blink && p.blinkS < pc.s0 + pc.len - 2) p.blink = 0;
     }
     // Good words once through without new faults.
     if (!pc.open && !pc.praised && p.s > pc.s0 + pc.len + 2) {
@@ -2138,9 +2199,12 @@
           break;
         }
       }
-    } else if (!pc.open && !pc.praised && t > pc.len + 2) {
-      pc.praised = true;
-      if (G.faults.length === pc.faultsAt && st.good) praise(st.good);
+    } else if (!pc.open) {
+      if (!pc.blinkDone && t > pc.len) { pc.blinkDone = true; if (p.blink && p.blinkS < pc.s0 + pc.len - 2) p.blink = 0; }
+      if (!pc.praised && t > pc.len + 2) {
+        pc.praised = true;
+        if (G.faults.length === pc.faultsAt && st.good) praise(st.good);
+      }
     }
   }
 
@@ -2181,7 +2245,7 @@
     } else if (f.kind === "bus") {
       if (!f.bus) {
         var realStop = f.pc && f.pc.st.bus && f.pc.st.bus.real;
-        f.bus = new PathCar({ s: f.s, d: realStop ? 1.5 : 3.5, v: 0, kind: "bus", color: realStop ? "#e6b800" : "#d33a3a" });
+        f.bus = new PathCar({ s: f.s, d: realStop ? Math.min(0.6, eR(f.pc) - 1.05) : 3.5, v: 0, kind: "bus", color: realStop ? "#e6b800" : "#d33a3a" });
         f.bus.busState = "wait"; G.npcs.push(f.bus);
       }
       var b = f.bus;
@@ -2206,9 +2270,10 @@
     var inLane = Math.abs(p.d - n.d) < n.hw + CAR.hw + 0.6 || Math.abs(p.d - n.td) < n.hw + CAR.hw + 0.6;
     if (!n.dodging && inLane && gap < 140 && ttc < 4.5) {
       n.dodging = true;
-      var mv = curPiece().kind === "mv";
-      // Their right is the verge (more negative d); go there unless that is where you are heading.
-      var right = n.homeD - 2.6, left = n.homeD + 2.6;
+      var pcD = curPiece(), mv = pcD.kind === "mv";
+      // On city streets stay on the asphalt unless the player is nearly head-on in their lane.
+      var shift = pcD.env === "stad" && Math.abs(p.d - n.d) > 1.3 ? 1.1 : 2.2;
+      var right = pcD.env === "stad" ? Math.max(eL(pcD) + n.hw, n.homeD - shift) : n.homeD - shift, left = n.homeD + shift;
       n.td = mv ? n.homeD : Math.abs(p.d - right) > Math.abs(p.d - left) ? right : left;
       n.blink = n.td < n.homeD ? 1 : -1;
       if (!n.honked) { n.honked = true; beep(392, 0.22, 0.05); setTimeout(function () { beep(392, 0.3, 0.05); }, 280); }
@@ -2254,12 +2319,23 @@
         siren(clamp(1 - Math.abs(n.s - p.s) / 250, 0, 1));
       }
       if (n.kind === "bus" && (n.busState === "wait" || n.busState === "signal")) vt = 0;
+      // Do not let forward road traffic drive straight off an open T-junction onto the grass.
+      var pendN = G.course.pending;
+      if (pendN && pendN.kind === "junction" && !pendN.arms[90] && n.s > pendN.s0 - 8) {
+        if (n.s > pendN.s0 - 2) { n.gone = true; return; }
+        vt = 0;
+      }
     }
     if (n.ttl && (n.kind === "tractor" || n.kind === "bike" || n.kind === "horse")) {
-      // The tractor turns off onto a field road, the cyclist onto a side street, the rider onto a track.
-      if (n.s > n.ttl - 40 && n.kind !== "horse") n.blink = 1;
-      if (n.s > n.ttl) { n.td = 6; vt = Math.min(vt, 3); }
-      if (n.d > 5.9) n.gone = true;
+      // On real maps, cyclists despawn cleanly at the junction instead of riding across yards and houses.
+      if (n.kind === "bike" && G.lesson.real) {
+        if (n.s > n.ttl) { n.gone = true; return; }
+      } else {
+        // The tractor turns off onto a field road, the cyclist onto a side street, the rider onto a track.
+        if (n.s > n.ttl - 40 && n.kind !== "horse") n.blink = 1;
+        if (n.s > n.ttl) { n.td = 6; vt = Math.min(vt, 3); }
+        if (n.d > 5.9) n.gone = true;
+      }
     } else if (n.ttl && n.s > n.ttl && n.s - p.s > 140) n.gone = true;
     var acc = vt > n.v ? 2.2 : -7;
     n.v = vt > n.v ? Math.min(vt, n.v + acc * dt) : Math.max(vt, n.v + acc * dt);
@@ -2564,10 +2640,13 @@
       var tlD = laneDs(pc);
       [L - 16, L - 40].forEach(function (w) { if (w > 6) st.turns.forEach(function (ways, k) { laneArrow(tlD[k], w, ways); }); });
     }
-    // A second lane each way (real streets with st.my / st.opp): a lane line between the two.
-    if (st.my === 2 && st.opp) dashes(1.75, 0, L, 3, land ? 9 : 3, 0.12, ph);
-    if (st.opp === 2) dashes(-5.25, 0, L, 3, land ? 9 : 3, 0.12, ph);
-    if (land) { dashes(er - 0.15, 0, L, 1, 2, 0.1, ph); dashes(el + 0.15, 0, L, 1, 2, 0.1, ph); }
+    // A second lane each way (real streets with st.my / st.opp): dashed lane divider between lanes,
+    // including 2-lane one-way streets (st.my === 2 && !st.opp) and crisp double centre line on 4-lane roads.
+    if (st.my === 2 && st.opp) dashes(1.75, 0, L, 3, land ? 9 : 3, 0.14, ph);
+    if (st.my === 2 && !st.opp) dashes(-1.75, 0, L, 3, land ? 9 : 3, 0.14, ph);
+    if (st.opp === 2) dashes(-5.25, 0, L, 3, land ? 9 : 3, 0.14, ph);
+    if (st.my === 2 && st.opp === 2) { rect(COL.paint, -1.96, -1.84, 0, L); rect(COL.paint, -1.66, -1.54, 0, L); }
+    if (land || st.arterial) { dashes(er - 0.15, 0, L, 1, 2, 0.11, ph); dashes(el + 0.15, 0, L, 1, 2, 0.11, ph); }
     if (st.zebra && st.zebra.bike) {
       // Cykelöverfart: a row of squares on each side of the crossing, the bike path in red.
       var cw = st.zebra.s;
@@ -3067,6 +3146,7 @@
       }
       if (key === G.gpsKey) return;
       G.gpsKey = key;
+      G.gpsHud = { arr: arrow, dist: dist, into: into, street: g.into || g.to || "", done: g.left === 0, turn: g.turn, exit: g.exit };
       gpsEl.classList.toggle("done", g.left === 0);
       document.getElementById("gpsArrow").textContent = arrow;
       document.getElementById("gpsArrow").style.fontSize = g.exit ? "18px" : "";
@@ -3332,9 +3412,16 @@
       (serious ? serious + (serious === 1 ? " allvarligt fel" : " allvarliga fel") : "Inga allvarliga fel") + (minor ? ", " + minor + (minor === 1 ? " mindre anmärkning" : " mindre anmärkningar") : "") + ".";
     buildQuiz();
     var list = document.getElementById("faultList"); list.innerHTML = "";
+    var grouped = [];
     G.faults.forEach(function (f) {
+      var prev = grouped.find(function (g) { return g.f.title === f.title && g.f.kind === f.kind; });
+      if (prev) { prev.count++; prev.f = f; }
+      else grouped.push({ f: f, count: 1 });
+    });
+    grouped.forEach(function (item) {
+      var f = item.f;
       var d = document.createElement("div"); d.className = "fault" + (f.serious ? " serious" : "");
-      var b = document.createElement("b"); b.textContent = f.title; d.appendChild(b);
+      var b = document.createElement("b"); b.textContent = f.title + (item.count > 1 ? " (×" + item.count + ")" : ""); d.appendChild(b);
       var s = document.createElement("span"); s.textContent = f.info; d.appendChild(s);
       if (G.rec.some(function (fr) { return Math.abs(fr.t - f.t) < 1; })) {
         var rb = document.createElement("button"); rb.type = "button"; rb.className = "replayBtn"; rb.textContent = "▶ Se igen uppifrån";
@@ -4121,7 +4208,7 @@
     run: function (dt, n) { for (var i = 0; i < n && G && !G.over; i++) update(dt); },
     draw: function () { draw(); },
     api: { paint: paintGround, npcPose: npcPose, lightFor: lightFor, toG: toG, rot: rot, signImg: signImg, angDiff: angDiff,
-      barrierDown: barrierDown, hAt: hAt, slopeAt: slopeAt, mapArea: mapArea, roadWidth: mapRoadWidth, walkWidth: mapWalk, housesNear: mapHousesNear, treesNear: mapTreesNear, parkedNear: mapParkedNear, busStopsNear: mapBusStopsNear, roundPath: function (pc, k) { var ex = pc.exitAt[k - 1]; return polyG(pc.C, roundLocal(270, ex.th, ex.a, 0, 30, pc.g)); }, turnPath: function (pc, dir) { return polyG(pc.C, myPath(pc, dir, pc.st.jx ? pickArm(pc, dir) : -1)); }, JH: JH, HW: HW, RB: RB, COL: COL } };
+      barrierDown: barrierDown, hAt: hAt, slopeAt: slopeAt, onStreet: onStreet, mapArea: mapArea, roadWidth: mapRoadWidth, walkWidth: mapWalk, housesNear: mapHousesNear, treesNear: mapTreesNear, parkedNear: mapParkedNear, busStopsNear: mapBusStopsNear, roundPath: function (pc, k) { var ex = pc.exitAt[k - 1]; return polyG(pc.C, roundLocal(270, ex.th, ex.a, 0, 30, pc.g)); }, turnPath: function (pc, dir) { return polyG(pc.C, myPath(pc, dir, pc.st.jx ? pickArm(pc, dir) : -1)); }, JH: JH, HW: HW, RB: RB, COL: COL } };
 
   buildMenu();
   show("menu");
