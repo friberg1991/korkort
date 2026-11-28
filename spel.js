@@ -1051,7 +1051,7 @@
     amb: "Ge fri väg åt utryckningsfordon: blinka, kör åt sidan och sakta in.",
     bus: "Där högsta tillåtna hastighet är 50 km/h eller lägre ska du släppa ut en buss som blinkar för att lämna hållplatsen.",
     glare: "Helljus bländar mötande. Byt till halvljus i god tid när du möter fordon, och slå på helljuset igen när det är fritt.",
-    crash: "Krock. Lektionen avbröts."
+    crash: "Håll dig på vägbanan och lämna god säkerhetsmarginal till bilar, gående och hinder."
   };
   function fault(key, title, serious, once) {
     if (G.over) return;
@@ -1475,14 +1475,14 @@
     else if (pend && pend.kind === "round") manualRound(pend);
     if (G.crashed) return;
     var pc = curPiece();
-    if (pc.kind === "round" && !(pc.st.real && pc.st.turn) && Math.hypot(p.x - pc.C.x, p.y - pc.C.y) < pc.g.island + 0.45) return crash("Du körde upp på mitten av cirkulationsplatsen!");
-    // While turning inside an open junction, do not let projection onto the approach road trigger an off-road crash.
+    if (pc.kind === "round" && !(pc.st.real && pc.st.turn) && Math.hypot(p.x - pc.C.x, p.y - pc.C.y) < pc.g.island + 0.45) crash("Du körde upp på mitten av cirkulationsplatsen!", "island:" + pc.index);
+    // While turning inside an open junction, do not let projection onto the approach road trigger an off-road warning.
     if (pend && pend.kind === "junction" && pend.entered) {
       var Lj = localTo(pend.C);
       if (Math.hypot(Lj.u, Lj.w) < JH + 3) { G.lane = null; return; }
     }
     if (pc.kind !== "road" && pc.kind !== "mv") { G.lane = null; return; }
-    // Off the road, onto the pavement or into the barrier.
+    // Off the road, onto the pavement or into the barrier: warn and record the fault, but let the driver keep going.
     var t = p.s - pc.s0, st = pc.st, prev = course.pieces[pc.index - 1];
     var grace = st.real ? 14 : 10;
     var nearJ = (pc.warnEnd && t > pc.len - 10) || (prev && (prev.kind === "junction" || prev.kind === "round") && t < grace);
@@ -1490,14 +1490,14 @@
       var right, left, give;
       if (pc.kind === "mv") {
         right = (st.acc && t < st.acc + 40) || (st.dec && t > st.dec[0] - 40) ? 5.25 : 4.3; left = -6.0; give = 2.4;
-        if (st.acc && t > st.acc + 40 && p.d > 2.6) { fault("accel", "Accelerationsfältet tog slut! Du måste in på motorvägen innan det tar slut.", true); return crash("Du körde av vägen där accelerationsfältet tog slut."); }
-        if (p.d < -7.6) return crash("Du körde in i mitträcket!");
+        if (st.acc && t > st.acc + 40 && p.d > 2.6) { fault("accel", "Accelerationsfältet tog slut! Du måste in på motorvägen innan det tar slut.", true); crash("Du körde av vägen där accelerationsfältet tog slut.", "offroad:" + pc.index); }
+        if (p.d < -7.6) crash("Du körde in i mitträcket!", "barrier:" + pc.index);
       } else {
         right = eR(pc) + (pc.parking ? 2.5 : 0) + (st.bus && Math.abs(t - st.bus.s) < 16 ? 3.5 : 0); left = eL(pc);
         give = pc.env === "stad" ? (st.noWalk ? 0.85 : 0.65) : 2.2;
       }
       if (p.d + CAR.hw > right + give || p.d - CAR.hw < left - give)
-        return crash(pc.env === "stad" && pc.kind === "road" && !st.noWalk ? "Du körde upp på trottoaren!" : "Du körde av vägen!");
+        crash(pc.env === "stad" && pc.kind === "road" && !st.noWalk ? "Du körde upp på trottoaren!" : "Du körde av vägen!", "offroad:" + pc.index);
     }
     // Changing lanes: the blinker has to be on first.
     var lane = pc.kind === "mv" || pc.st.my === 2 ? (p.d < -1.75 ? -1 : p.d > 1.75 ? 1 : 0) : (p.d < -1.75 ? -1 : 0);
@@ -1552,12 +1552,12 @@
         var sc = Math.abs(side - 1.75);
         if (side >= -6.0 && side <= 7.5 && sc < bestSc) { bestSc = sc; idx = i; }
       });
-      if (idx < 0) return crash("Du körde av vägen!");
+      if (idx < 0) { crash("Du körde av vägen!", "jxoff:" + pc.index); return; }
       dir = pc.st.jx.arms[idx].dir;
     } else {
       dir = L.w > JH + 1.5 && Math.abs(L.u) < JH ? 0 : L.u > JH + 1.5 ? 1 : L.u < -JH - 1.5 ? -1 : null;
       if (dir === null) return;
-      if (!armOk(pc, dir)) return crash("Du körde av vägen!");
+      if (!armOk(pc, dir)) { crash("Du körde av vägen!", "jxoff:" + pc.index); return; }
     }
     signRules(pc, dir);
     if (dir !== pc.want && !pc.st.free) fault("route:" + pc.index, pc.st.routeMsg || (pc.want === 0 ? "Vi skulle köra rakt fram." : pc.want === 1 ? "Vi skulle svänga höger." : "Vi skulle svänga vänster."), false);
@@ -1589,11 +1589,11 @@
       var sc = Math.abs(side - 1.75);
       if (side >= -5.5 && side <= 7.0 && sc < bestSc) { bestSc = sc; arm = a; }
     });
-    if (arm === null) return crash("Du körde av vägen!");
+    if (arm === null) { crash("Du körde av vägen!", "rboff:" + pc.index); return; }
     var cand = pc.exitAt.filter(function (ex) { return ex.a === arm && ex.t <= t + 25; });
     var ex = cand.length ? cand[cand.length - 1] : pc.exitAt.filter(function (e) { return e.a === arm; })[0];
     var k = ((ex.k - 1) % pc.nExits) + 1; pc.exitK = k;
-    if (pc.st.turn && k !== 4) return crash("Du körde av vägen!");
+    if (pc.st.turn && k !== 4) { crash("Du körde av vägen!", "rboff:" + pc.index); return; }
     if (k !== pc.want) fault("route:" + pc.index, "Fel avfart. Vi skulle ta avfart nummer " + pc.want + ".", false);
     if (p.blink !== 1 && !pc.st.turn) fault("blink:" + pc.index, "Blinka höger innan du kör ut ur cirkulationsplatsen.", false);
     pc.poly = polyG(pc.C, roundLocal(270, ex.th, ex.a, 0, 0, pc.g)); pc.len = pc.poly.len; pc.open = false;
@@ -1821,7 +1821,7 @@
       var w0 = pc.s0 + st.works.s, w1 = w0 + st.works.len;
       if (crossedFront(w0) && G.npcs.some(function (n) { return n.mode === "path" && n.dir < 0 && n.s > w0 - 5 && n.s < w1 + 40; }))
         fault("works:" + pc.index, "Väjningsplikt mot mötande! Vänta tills mötande har passerat vägarbetet.", true);
-      if (p.s + CAR.hl > w0 && p.s - CAR.hl < w1 && p.d > -1.15) return crash("Du körde in i vägarbetet!");
+      if (p.s + CAR.hl > w0 && p.s - CAR.hl < w1 && p.d > -1.15) crash("Du körde in i vägarbetet!", "works:" + pc.index);
     }
     // Parking: stop at the edge where parking is allowed, not where stopping is forbidden.
     if (st.park && !pc.parkDone && p.stillT > 1.2) {
@@ -2459,25 +2459,30 @@
         var box = { x: tp.x, y: tp.y, a: tp.a, hl: 6, hw: 1.6 };
         for (var k = 0; k < (n.cars || 4); k++) {
           box.x = tp.x - Math.sin(tp.a) * k * 13.5; box.y = tp.y + Math.cos(tp.a) * k * 13.5;
-          if (overlap(me, box)) return crash(n.kind === "tram" ? "Du krockade med spårvagnen!" : "Du krockade med tåget!");
+          if (overlap(me, box)) crash(n.kind === "tram" ? "Du krockade med spårvagnen!" : "Du krockade med tåget!", "npc:" + n.id);
         }
         continue;
       }
       if (overlap(me, boxOf(n, npcPose(n)))) {
         var what = { ped: "en gående", stroll: "en gående", cyclist: "en cyklist", cone: "hindret", officer: "polisen", police: "polisbilen", bike: "en cyklist", horse: "hästen", child: "ett barn", moose: "en älg", bus: "bussen", truck: "lastbilen", amb: "ambulansen", tractor: "traktorn" }[n.kind] || "en bil";
-        return crash("Krock med " + what + "!");
+        crash("Krock med " + what + "!", "npc:" + n.id);
       }
     }
   }
-  // Set NO_CRASH to true to switch every crash off, for trying things out (drive on pavements, through cars).
+  // Set NO_CRASH to true to switch every collision/curb warning off completely.
   var NO_CRASH = false;
-  function crash(text) {
-    if (NO_CRASH) return;
-    if (G.crashed) return;
-    G.crashed = true; G.p.v = 0;
+  // Collisions and driving onto curbs/off-road warn loudly and record a serious fault for the
+  // result screen, but never stop or abort the run so the driver can steer back and keep going.
+  function crash(text, key) {
+    if (NO_CRASH || G.over) return;
+    var k = key || text;
+    if (!G.hitAt) G.hitAt = {};
+    if (G.t - (G.hitAt[k] || -99) < 2.6) return;
+    G.hitAt[k] = G.t;
+    if (Math.abs(G.p.v) > 2) G.p.v *= 0.65;
     G.faults.push({ title: text, info: FAULT_INFO.crash, serious: true, kind: "crash", t: G.t });
-    say(text, "bad", true); flash("on"); beep(110, 0.5, 0.08); shake("big");
-    G.finishT = G.t + 1.6;
+    if (!G.lesson.exam) say(text, "bad", true);
+    flash("on"); beep(140, 0.28, 0.06); shake("big");
   }
 
   // ---------- drawing ----------
