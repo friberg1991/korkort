@@ -176,6 +176,20 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
 #faults { font-size: 13px; color: var(--dim); min-width: 40px; }
 #pause { position: absolute; right: 10px; bottom: calc(205px + env(safe-area-inset-bottom)); width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: rgba(13,18,23,0.8); font-size: 15px; font-weight: 800; }
 #view { position: absolute; right: 10px; bottom: calc(257px + env(safe-area-inset-bottom)); width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: rgba(13,18,23,0.8); font-size: 14px; font-weight: 800; }
+#camBtn { display: none; position: absolute; right: 10px; bottom: calc(309px + env(safe-area-inset-bottom)); width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: rgba(13,18,23,0.8); font-size: 18px; padding: 0; }
+#game.in3d #camBtn { display: grid; place-items: center; }
+#camBtn.on { border-color: var(--accent); background: rgba(12,210,157,0.28); }
+#camBtn.rev { border-color: var(--gold); background: rgba(255,192,64,0.28); }
+#revCam { position: absolute; left: 12px; top: calc(86px + env(safe-area-inset-top)); width: min(304px, 42vw); border-radius: 14px; overflow: hidden;
+  border: 2px solid rgba(12,210,157,0.75); box-shadow: 0 8px 28px rgba(0,0,0,0.55); z-index: 4; pointer-events: none; }
+#revCam.rev { border-color: rgba(255,192,64,0.9); }
+#revCam .rc-top { display: flex; align-items: center; gap: 6px; padding: 4px 8px; background: rgba(11,16,22,0.92); font-size: 11px; font-weight: 800; letter-spacing: .04em; color: var(--accent); }
+#revCam.rev .rc-top { color: var(--gold); }
+#revCam .rc-dist { margin-left: auto; font-size: 12px; font-variant-numeric: tabular-nums; color: #7fe0a4; }
+#revCam .rc-dist.warn { color: var(--gold); }
+#revCam .rc-dist.bad { color: #ff6b63; }
+#revClose { width: 22px; height: 22px; border-radius: 6px; border: 1px solid var(--line); background: rgba(255,255,255,0.08); font-size: 12px; line-height: 1; padding: 0; pointer-events: auto; }
+#revFeed { width: 100%; aspect-ratio: 16 / 10; background: transparent; }
 #cv3 { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
 .fact { position: absolute; left: 10px; top: 96px; max-width: min(320px, calc(100% - 80px)); padding: 9px 12px; border-radius: 14px;
   background: rgba(13,18,23,0.82); border: 1px solid rgba(255,192,64,0.35); color: var(--text); font-size: 14px; line-height: 1.35;
@@ -273,7 +287,7 @@ body.calm #flash.on, body.calm #flash.good { box-shadow: none; }
     </div>
     <label class="row"><input type="checkbox" id="optSound"> Ljud (blinkers, sirener)</label>
     <div class="keys" id="keysHelp">
-      Tangentbord: <b>↑</b>/<b>W</b> gasa, <b>↓</b>/<b>S</b>/<b>Mellanslag</b> bromsa, <b>←</b>/<b>→</b> eller <b>A</b>/<b>D</b> styr, <b>Q</b>/<b>E</b> blinkar, <b>Z</b>/<b>X</b> titta åt sidan (3D), <b>H</b> helljus, <b>R</b> backen, <b>I</b> säg igen, <b>Backspace</b> backa 5 sek vid krock, <b>Esc</b> paus.<br>
+      Tangentbord: <b>↑</b>/<b>W</b> gasa, <b>↓</b>/<b>S</b>/<b>Mellanslag</b> bromsa, <b>←</b>/<b>→</b> eller <b>A</b>/<b>D</b> styr, <b>Q</b>/<b>E</b> blinkar, <b>Z</b>/<b>X</b> titta åt sidan (3D), <b>H</b> helljus, <b>R</b> backen, <b>C</b> backkamera (3D), <b>I</b> säg igen, <b>Backspace</b> backa 5 sek vid krock, <b>Esc</b> paus.<br>
       Med "Bilen följer vägen" blinkar pilarna i stället, och bilen svänger dit du blinkar.<br>
       Mobil: knapparna på skärmen. Stora pilar styr, små pilar blinkar.
     </div>
@@ -291,6 +305,7 @@ body.calm #flash.on, body.calm #flash.good { box-shadow: none; }
   <div id="gps" hidden><div class="row1"><div id="gpsArrow">↑</div><div id="gpsDist"></div></div><div id="gpsInto"></div><div id="gpsTo"></div></div>
   <div id="navHint" hidden><div class="nh-arr" id="nhArr">↑</div><div><div class="nh-main" id="nhMain"></div><div class="nh-rule" id="nhRule"></div></div></div>
   <div id="street" hidden></div>
+  <div id="revCam" hidden><div class="rc-top"><span id="revTag">📷 BACKKAMERA</span><span id="revDist" class="rc-dist"></span><button id="revClose" type="button" title="Stäng backkamera (C)" aria-label="Stäng backkamera">✕</button></div><div id="revFeed"></div></div>
   <div id="fact" class="fact"><b>💡 Visste du att…</b><span id="factText"></span></div>
   <div id="pad">
     <button id="bl" type="button" aria-label="Styr vänster">◀</button>
@@ -302,6 +317,7 @@ body.calm #flash.on, body.calm #flash.good { box-shadow: none; }
     <button id="brake" type="button">BROMS</button>
     <button id="gas" type="button">GAS</button>
   </div>
+  <button id="camBtn" type="button" title="Backkamera (C)" aria-label="Backkamera">📷</button>
   <button id="pause" type="button" aria-label="Paus">II</button>
   <button id="view" type="button" aria-label="Byt vy">3D</button>
   <div id="hud">

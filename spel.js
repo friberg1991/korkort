@@ -849,7 +849,9 @@
     document.querySelector("#say .face").textContent = L.exam ? "📋" : "🧑‍🏫";
     document.getElementById("hb").hidden = L.weather !== "night";
     G.rec = []; G.recT = 0; G.p.high = false; G.p.gear = "D"; G.aquaT = 0;
-    document.getElementById("rv").hidden = !L.reverse;
+    G.revCam = false; G.revHide = false; G.rearObs = null;
+    document.getElementById("rv").hidden = !G.manual;
+    document.getElementById("revCam").hidden = true;
     G.gps = L.real ? realDest : null; G.gpsKey = null; G.gpsHud = null; G.nhKey = null;
     document.getElementById("mini").hidden = !L.real; miniSize();
     document.getElementById("osm").hidden = !L.real || !document.getElementById("mini").hidden;
@@ -1100,6 +1102,7 @@
     else if (k === "ArrowRight" || k === "d" || k === "D") { if (G.manual) keys.right = true; else if (!e.repeat) setBlink(1); }
     else if ((k === "h" || k === "H") && !e.repeat) toggleHigh();
     else if ((k === "r" || k === "R") && !e.repeat) toggleGear();
+    else if ((k === "c" || k === "C") && !e.repeat) toggleRevCam();
     else if ((k === "i" || k === "I") && !e.repeat) repeatSay();
     else if ((k === "q" || k === "Q") && !e.repeat) setBlink(-1);
     else if ((k === "e" || k === "E") && !e.repeat) setBlink(1);
@@ -1133,9 +1136,18 @@
   function toggleGear() {
     if (!G || !G.manual || Math.abs(G.p.v) > 0.5) return;
     G.p.gear = G.p.gear === "R" ? "D" : "R"; tick(0.8);
-    say(G.p.gear === "R" ? "Backen i. Håll pil ned för att backa, och titta bakåt." : "Framåt igen.");
+    if (G.p.gear === "R") G.revHide = false;
+    say(G.p.gear === "R" ? "Backen i. Håll pil ned för att backa, och titta i backkameran och speglarna." : "Framåt igen.");
+  }
+  function toggleRevCam() {
+    if (!G || !store.view3d) return;
+    if (G.p.gear === "R") G.revHide = !G.revHide;
+    else G.revCam = !G.revCam;
+    tick(0.5);
   }
   document.getElementById("rv").addEventListener("pointerdown", function (e) { e.preventDefault(); toggleGear(); });
+  document.getElementById("camBtn").addEventListener("click", function () { toggleRevCam(); });
+  document.getElementById("revClose").addEventListener("click", function () { if (!G) return; if (G.p.gear === "R") G.revHide = true; else G.revCam = false; });
   function toggleHigh() { if (!G || G.lesson.weather !== "night") return; G.p.high = !G.p.high; tick(0.6); }
   document.getElementById("hb").addEventListener("pointerdown", function (e) { e.preventDefault(); toggleHigh(); });
   document.getElementById("kl").addEventListener("pointerdown", function (e) { e.preventDefault(); setBlink(-1); });
@@ -1191,6 +1203,32 @@
     return out;
   }
 
+  // Rear parking sensor (PDC): measures clearance behind the rear bumper in left / centre / right sectors.
+  function scanRear(p) {
+    var fx = Math.sin(p.a), fy = -Math.cos(p.a), rx = Math.cos(p.a), ry = Math.sin(p.a);
+    var res = { d: 99, L: 99, C: 99, R: 99 };
+    function checkPt(ox, oy, hw, hl) {
+      var dx = ox - p.x, dy = oy - p.y;
+      var behind = -(dx * fx + dy * fy) - CAR.hl - hl;
+      if (behind < -0.5 || behind > 6.5) return;
+      var side = dx * rx + dy * ry;
+      if (Math.abs(side) > CAR.hw + hw + 0.85) return;
+      var d = Math.max(0.05, behind);
+      if (d < res.d) res.d = d;
+      if (side - hw < -0.45 && d < res.L) res.L = d;
+      if (side + hw > 0.45 && d < res.R) res.R = d;
+      if (Math.abs(side) < 0.65 + hw && d < res.C) res.C = d;
+    }
+    G.npcs.forEach(function (n) {
+      if (n.gone || n.mode === "train") return;
+      var q = npcPose(n);
+      if (q) checkPt(q.x, q.y, n.hw || 0.9, n.hl || 2.1);
+    });
+    var A = mapArea();
+    if (A) mapParkedNear(A, p.x, p.y, 12).forEach(function (c) { checkPt(c.x, c.y, 0.9, 2.1); });
+    return res;
+  }
+
   function update(dt) {
     var p = G.p, course = G.course;
     G.t += dt;
@@ -1206,19 +1244,26 @@
     if (G.manual && G.revArm && keys.brake && still) {
       G.shiftT = (G.shiftT || 0) + dt;
       if (G.shiftT > 0.5) {
-        p.gear = "R"; G.shiftT = 0; G.revArm = false; tick(0.8);
-        if (!G.revSaid) { G.revSaid = true; say("Backen i. Håll pil ned för att backa, och titta bakåt. Pil upp bromsar och tar dig framåt igen."); }
+        p.gear = "R"; G.shiftT = 0; G.revArm = false; G.revHide = false; tick(0.8);
+        if (!G.revSaid) { G.revSaid = true; say("Backen i. Håll pil ned för att backa och håll koll i backkameran. Pil upp bromsar och tar dig framåt igen."); }
       }
     } else if (G.manual && p.gear === "R" && keys.gas && still) {
       G.shiftT = (G.shiftT || 0) + dt;
       if (G.shiftT > 0.3) { p.gear = "D"; G.shiftT = 0; tick(0.8); }
     } else G.shiftT = 0;
+    if (p.gear === "R" || G.revCam) G.rearObs = scanRear(p);
+    else G.rearObs = null;
     if (p.gear === "R") {
       // Reverse: the down arrow backs slowly, at most about 6 km/h; the up arrow brakes.
       if (keys.brake) p.v = Math.max(-1.7, p.v - 1.6 * dt);
       else if (keys.gas) p.v = Math.min(0, p.v + 7.5 * G.grip * dt);
       else p.v = Math.min(0, p.v + 0.8 * dt);
-      G.revT = (G.revT || 0) + dt; if (p.v < -0.2 && G.revT > 0.6) { G.revT = 0; beep(1200, 0.06, 0.03); }
+      // Parking sensor beeps accelerate as an obstacle gets closer behind the rear bumper.
+      var rd = G.rearObs ? G.rearObs.d : 99;
+      var pdcInt = rd < 0.65 ? 0.11 : rd < 1.3 ? 0.24 : rd < 2.5 ? 0.45 : 0.7;
+      var pdcFreq = rd < 0.65 ? 1900 : rd < 1.3 ? 1650 : rd < 2.5 ? 1450 : 1200;
+      G.revT = (G.revT || 0) + dt;
+      if ((p.v < -0.2 || rd < 2.5) && G.revT > pdcInt) { G.revT = 0; beep(pdcFreq, rd < 0.65 ? 0.08 : 0.055, rd < 1.3 ? 0.04 : 0.028); }
     } else {
       if (keys.brake) a = -7.5 * G.grip;
       else if (keys.gas) a = (3.4 * (1 - p.v / 48) + 0.3) * (0.55 + 0.45 * G.grip);
@@ -3322,6 +3367,24 @@
     gameEl.classList.toggle("in3d", !!use3d);
     cv.style.display = use3d ? "none" : "";
     document.getElementById("hud").style.display = use3d ? "none" : "";
+    var rvBtn = document.getElementById("rv"), camBtn = document.getElementById("camBtn"), revEl = document.getElementById("revCam");
+    if (rvBtn) rvBtn.classList.toggle("on", G.p.gear === "R");
+    var revOn = !!use3d && (G.p.gear === "R" || G.revCam);
+    var revBoxShow = !!use3d && ((G.p.gear === "R" && !G.revHide) || (G.p.gear !== "R" && G.revCam));
+    if (camBtn) { camBtn.classList.toggle("on", revOn && G.p.gear !== "R"); camBtn.classList.toggle("rev", G.p.gear === "R"); }
+    if (revEl) {
+      revEl.hidden = !revBoxShow;
+      revEl.classList.toggle("rev", G.p.gear === "R");
+      if (revBoxShow) {
+        var rTag = document.getElementById("revTag"), rDist = document.getElementById("revDist");
+        if (rTag) rTag.textContent = G.p.gear === "R" ? "📷 BACKKAMERA · R" : "📷 BACKKAMERA";
+        var rd = G.rearObs ? G.rearObs.d : 99;
+        if (rDist) {
+          rDist.textContent = rd < 0.65 ? "STOPP!" : rd < 6.0 ? rd.toFixed(1).replace(".", ",") + " m" : "";
+          rDist.className = "rc-dist" + (rd < 0.9 ? " bad" : rd < 2.2 ? " warn" : "");
+        }
+      }
+    }
     if (use3d) { window.SPEL3D.render(G, dt); drawHud(); }
     else { if (window.SPEL3D) window.SPEL3D.hide(); draw(); }
     viewBtn.textContent = use3d ? "2D" : "3D";

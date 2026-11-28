@@ -149,6 +149,7 @@
   // forward is -z. Interior materials carry noHill so the whole cabin stays rigid and pitches naturally
   // with hills, braking and turns.
   var clusterCv, clusterTex, clusterKey = "", infoCv, infoTex, infoKey = "", mirrors = [], stalk, wiperStalk, wipers = [], gearLights = {}, ownCar;
+  var infoScr = null, revScr = null, revOvScr = null, revRT = null, revCam = null, revOvCv = null, revOvTex = null, revOvKey = "", hudScene = null, hudCam = null;
   var carPitch = 0, carRoll = 0, prevV3 = 0, wiperPh = 0, leatherTex = null;
   function inMat(m) { m.userData.noHill = true; m.userData.keep = true; return m; }
   function cSoft(c, e) { return inMat(new T.MeshLambertMaterial({ color: c, emissive: e || 0 })); }
@@ -241,8 +242,23 @@
     var bezTrim = mesh(box(0.318, 0.193, 0.01), metal, cx, sy, sz - 0.012); bezTrim.rotation.x = -0.12; cockpit.add(bezTrim);
     infoCv = document.createElement("canvas"); infoCv.width = 320; infoCv.height = 192;
     infoTex = new T.CanvasTexture(infoCv); if (T.SRGBColorSpace) infoTex.colorSpace = T.SRGBColorSpace;
-    var scr = new T.Mesh(new T.PlaneGeometry(0.285, 0.165), inMat(new T.MeshBasicMaterial({ map: infoTex })));
-    scr.position.set(cx, sy, sz + 0.007); scr.rotation.x = -0.12; cockpit.add(scr);
+    infoScr = new T.Mesh(new T.PlaneGeometry(0.285, 0.165), inMat(new T.MeshBasicMaterial({ map: infoTex })));
+    infoScr.position.set(cx, sy, sz + 0.007); infoScr.rotation.x = -0.12; cockpit.add(infoScr);
+    // Reversing camera (backkamera) render target, live dynamic guide-line overlay, dashboard screen & HUD quad.
+    revRT = new T.WebGLRenderTarget(512, 320);
+    if (T.SRGBColorSpace) revRT.texture.colorSpace = T.SRGBColorSpace;
+    revRT.texture.wrapS = T.RepeatWrapping; revRT.texture.repeat.x = -1; revRT.texture.offset.x = 1;
+    revCam = new T.PerspectiveCamera(78, 16 / 10, 0.15, 160); revCam.rotation.order = "YXZ";
+    revOvCv = document.createElement("canvas"); revOvCv.width = 512; revOvCv.height = 320;
+    revOvTex = new T.CanvasTexture(revOvCv); if (T.SRGBColorSpace) revOvTex.colorSpace = T.SRGBColorSpace;
+    revScr = new T.Mesh(new T.PlaneGeometry(0.285, 0.165), inMat(new T.MeshBasicMaterial({ map: revRT.texture })));
+    revScr.position.set(cx, sy, sz + 0.007); revScr.rotation.x = -0.12; revScr.visible = false; cockpit.add(revScr);
+    revOvScr = new T.Mesh(new T.PlaneGeometry(0.285, 0.165), inMat(new T.MeshBasicMaterial({ map: revOvTex, transparent: true, depthWrite: false })));
+    revOvScr.position.set(cx, sy, sz + 0.009); revOvScr.rotation.x = -0.12; revOvScr.renderOrder = 2; revOvScr.visible = false; cockpit.add(revOvScr);
+    hudScene = new T.Scene(); hudCam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    hudScene.add(new T.Mesh(new T.PlaneGeometry(2, 2), inMat(new T.MeshBasicMaterial({ map: revRT.texture, depthTest: false, depthWrite: false }))));
+    var hudOv = new T.Mesh(new T.PlaneGeometry(2, 2), inMat(new T.MeshBasicMaterial({ map: revOvTex, transparent: true, depthTest: false, depthWrite: false })));
+    hudOv.renderOrder = 1; hudScene.add(hudOv);
     function vent(x, y, z, w, h) {
       cockpit.add(mesh(box(w + 0.016, h + 0.016, 0.02), metal, x, y, z));
       cockpit.add(mesh(box(w, h, 0.022), dark, x, y, z + 0.002));
@@ -445,6 +461,136 @@
     });
     renderer.setRenderTarget(null);
     cockpit.visible = true; ownCar.visible = false;
+  }
+  // Wide-angle reversing camera (backkamera) mounted at the rear bumper, with live dynamic steering guide
+  // lines projected onto the asphalt and a 3-sector rear parking-sensor (PDC) indicator.
+  var REV_H = 0.95, REV_PITCH = 0.44, REV_FOV = 78;
+  function renderRevCam(G, p, a) {
+    if (!revRT || !revCam) return;
+    var fx = Math.sin(a), fy = -Math.cos(a);
+    var cx = p.x - fx * 2.18, cy = p.y - fy * 2.18;
+    var h = hgFor ? window.SPEL.api.hAt(cx, cy) : 0;
+    revCam.position.set(cx, REV_H + h, cy);
+    revCam.rotation.set(-REV_PITCH - carPitch * 0.85, Math.PI - a, -carRoll * 0.55);
+    cockpit.visible = false; ownCar.visible = false;
+    renderer.setRenderTarget(revRT);
+    renderer.render(scene, revCam);
+    renderer.setRenderTarget(null);
+    cockpit.visible = true;
+    drawRevOverlay(G, p);
+  }
+  function drawRevOverlay(G, p) {
+    var stQ = Math.round((G.manual ? p.steer : 0) * 80);
+    var obs = G.rearObs || { d: 99, L: 99, C: 99, R: 99 };
+    var oKey = Math.round(Math.min(9.9, obs.d) * 10) + "|" + (obs.L < 1 ? 3 : obs.L < 2 ? 2 : obs.L < 3.5 ? 1 : 0) +
+      (obs.C < 1 ? 3 : obs.C < 2 ? 2 : obs.C < 3.5 ? 1 : 0) + (obs.R < 1 ? 3 : obs.R < 2 ? 2 : obs.R < 3.5 ? 1 : 0);
+    var blinkBit = obs.d < 0.7 ? (Math.floor(G.t * 6) % 2) : 0;
+    var key = stQ + "|" + oKey + "|" + (p.gear === "R" ? 1 : 0) + "|" + blinkBit;
+    if (key === revOvKey) return;
+    revOvKey = key;
+    var x = revOvCv.getContext("2d"), W = 512, H = 320;
+    x.clearRect(0, 0, W, H);
+    // Project a ground-plane point (U right of car, D behind rear bumper) through the rear camera.
+    var cp = Math.cos(REV_PITCH), sp = Math.sin(REV_PITCH);
+    var ty = Math.tan(REV_FOV * Math.PI / 360), tx = ty * (W / H);
+    function proj(U, D) {
+      var zD = D * cp + REV_H * sp;
+      if (zD < 0.15) return null;
+      var yC = -REV_H * cp + D * sp;
+      return { x: (0.5 + (U / (zD * tx)) * 0.5) * W, y: (0.5 - (yC / (zD * ty)) * 0.5) * H };
+    }
+    var hw = 0.96;
+    // Static straight reference rails (subtle dashed white lines showing car width straight back).
+    x.save();
+    x.strokeStyle = "rgba(255,255,255,0.42)"; x.lineWidth = 2.5; x.setLineDash([8, 7]);
+    [-hw, hw].forEach(function (u) {
+      var a0 = proj(u, 0.5), a1 = proj(u, 4.8);
+      if (a0 && a1) { x.beginPath(); x.moveTo(a0.x, a0.y); x.lineTo(a1.x, a1.y); x.stroke(); }
+    });
+    x.restore();
+    // Dynamic curved trajectory rails driven by the live steering angle.
+    var steer = G.manual ? p.steer : 0, k = Math.tan(steer) / 2.6;
+    function pathPt(s, side) {
+      if (Math.abs(k) < 0.002) return proj(side, s);
+      var R = 1 / k, th = s * k, c = Math.cos(th), sn = Math.sin(th);
+      var cx = R * (1 - c) + side * c, cz = R * sn - side * sn;
+      return proj(cx, cz);
+    }
+    var zones = [[0.45, 1.2, "#ff453a"], [1.2, 2.5, "#ffd60a"], [2.5, 5.0, "#32d74b"]];
+    x.lineCap = "round";
+    zones.forEach(function (z) {
+      x.strokeStyle = z[2]; x.lineWidth = 5;
+      [-hw, hw].forEach(function (side) {
+        x.beginPath();
+        var started = false;
+        for (var s = z[0]; s <= z[1] + 0.01; s += 0.25) {
+          var q = pathPt(Math.min(s, z[1]), side);
+          if (!q) continue;
+          if (!started) { x.moveTo(q.x, q.y); started = true; } else x.lineTo(q.x, q.y);
+        }
+        x.stroke();
+      });
+      // Distance crossbar rung at the near end of each zone.
+      var lq = pathPt(z[0], -hw), rq = pathPt(z[0], hw);
+      if (lq && rq) {
+        x.lineWidth = z[0] < 0.6 ? 4 : 3;
+        x.beginPath(); x.moveTo(lq.x, lq.y); x.lineTo(rq.x, rq.y); x.stroke();
+      }
+    });
+    // Subtle red rear-bumper lip along the very bottom so the driver can judge exact bumper clearance.
+    var bg = x.createLinearGradient(0, H - 18, 0, H);
+    bg.addColorStop(0, "rgba(180,35,30,0)"); bg.addColorStop(0.45, "rgba(195,42,36,0.88)"); bg.addColorStop(1, "rgba(120,20,18,0.98)");
+    x.fillStyle = bg;
+    x.beginPath(); x.moveTo(0, H); x.quadraticCurveTo(W * 0.5, H - 22, W, H); x.closePath(); x.fill();
+    // Top-left live gear/mode badge (shown on the car's dashboard screen too).
+    x.fillStyle = "rgba(8,14,20,0.68)"; x.fillRect(10, 10, p.gear === "R" ? 156 : 126, 26);
+    x.fillStyle = p.gear === "R" ? "#ffc040" : "#0cd29d";
+    x.beginPath(); x.arc(24, 23, 5, 0, 7); x.fill();
+    x.fillStyle = "#eef2f6"; x.font = "800 13px system-ui, sans-serif"; x.textAlign = "left"; x.textBaseline = "middle";
+    x.fillText(p.gear === "R" ? "BACKKAMERA · R" : "BACKKAMERA", 36, 23);
+    // Top-right mini top-down car PDC radar with 3 rear obstacle sectors.
+    var px = W - 54, py = 36;
+    x.fillStyle = "rgba(8,14,20,0.72)"; x.beginPath(); x.roundRect ? x.roundRect(W - 96, 10, 86, 84, 10) : x.rect(W - 96, 10, 86, 84); x.fill();
+    x.fillStyle = "#dc322c"; x.fillRect(px - 10, py - 18, 20, 30);
+    x.fillStyle = "#263240"; x.fillRect(px - 8, py - 11, 16, 14);
+    var secs = [
+      { d: obs.L, a0: Math.PI * 0.62, a1: Math.PI * 0.88 },
+      { d: obs.C, a0: Math.PI * 0.36, a1: Math.PI * 0.64 },
+      { d: obs.R, a0: Math.PI * 0.12, a1: Math.PI * 0.38 }
+    ];
+    secs.forEach(function (sc) {
+      [26, 20, 14].forEach(function (rad, idx) {
+        var thresh = idx === 0 ? 3.5 : idx === 1 ? 2.0 : 1.0;
+        var active = sc.d < thresh;
+        x.strokeStyle = !active ? "rgba(255,255,255,0.16)" : idx === 2 ? (blinkBit ? "#ff8880" : "#ff3b30") : idx === 1 ? "#ffd60a" : "#32d74b";
+        x.lineWidth = 4; x.beginPath(); x.arc(px, py + 10, rad, sc.a0, sc.a1); x.stroke();
+      });
+    });
+    if (obs.d < 6.0) {
+      x.fillStyle = obs.d < 0.9 ? "#ff6b63" : obs.d < 2.2 ? "#ffd60a" : "#7fe0a4";
+      x.font = "800 13px system-ui, sans-serif"; x.textAlign = "center";
+      x.fillText(obs.d < 0.65 ? "STOPP!" : obs.d.toFixed(1).replace(".", ",") + " m", px, 84);
+    }
+    revOvTex.needsUpdate = true;
+  }
+  function renderRevHud() {
+    if (!hudScene || !hudCam || !canvas) return;
+    var feedEl = document.getElementById("revFeed");
+    if (!feedEl) return;
+    var fr = feedEl.getBoundingClientRect();
+    if (fr.width < 10 || fr.height < 10) return;
+    var cr = canvas.getBoundingClientRect();
+    var vx = Math.round(fr.left - cr.left), vw = Math.round(fr.width), vh = Math.round(fr.height);
+    var vy = Math.round(cr.height - (fr.bottom - cr.top));
+    renderer.autoClear = false;
+    renderer.clearDepth();
+    renderer.setScissorTest(true);
+    renderer.setViewport(vx, vy, vw, vh);
+    renderer.setScissor(vx, vy, vw, vh);
+    renderer.render(hudScene, hudCam);
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, cr.width, cr.height);
+    renderer.autoClear = true;
   }
   var gearR = false;
   function drawCluster(kmh, limit, blink, on, high, tripKm, rpmFrac) {
@@ -1901,12 +2047,18 @@
     var kmh = Math.round(Math.abs(p.v) * 3.6);
     var rpmFrac = kmh < 2 ? 0.13 : Math.min(0.92, 0.16 + ((kmh % 28) / 28) * 0.48 + (kmh / 160) * 0.28 + Math.max(0, accel) * 0.04);
     drawCluster(kmh, G.limit || pc.limit, p.blink, Math.floor(G.t * 2.6) % 2 === 0, night && p.high, Math.max(0, p.s) / 1000, rpmFrac);
-    drawInfoScreen(G, pc);
+    var revActive = !!(gearR || G.revCam);
+    if (infoScr) infoScr.visible = !revActive;
+    if (revScr) revScr.visible = revActive;
+    if (revOvScr) revOvScr.visible = revActive;
+    if (!revActive) drawInfoScreen(G, pc);
     // With hills on, three.js would leave out what it thinks is out of view from where things sit before
     // the shader lifts them (the cockpit, 10 m up a hill, counted as below the eye), so nothing is left out.
     if (hU.hOn.value) scene.traverse(noCull);
     renderMirrors(p, camA);
+    if (revActive) renderRevCam(G, p, camA);
     renderer.render(scene, camera);
+    if (revActive) renderRevHud();
   }
   function noCull(o) { o.frustumCulled = false; }
 
