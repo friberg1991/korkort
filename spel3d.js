@@ -10,7 +10,7 @@
   var T = window.THREE;
   var GROUND_PX = 2048, GROUND_M = 190, AHEAD = 25;   // ground texture size and how far ahead its centre sits
   var renderer = null, scene, camera, cockpit, wheel, grass, ground, groundCv, groundTex, gctx, canvas;
-  var groundAt = null, lastG = null, lastPieces = 0, objs = [], npcMeshes = {}, signMeshes = [], lightSets = [];
+  var groundAt = null, lastG = null, lastCourse = null, lastPieces = 0, objs = [], npcMeshes = {}, signMeshes = [], lightSets = [];
   var camA = 0, wheelA = 0, prevA = null, failed = false;
   // Looking around: the rig is the car's seat, the camera the driver's head turned by dragging the mouse.
   var rig, lookY = 0, lookP = 0, dragging = null, lookKey = 0, lookHeld = 0, NECK = 0.09, lastLook = { "-1": -99, "1": -99 };
@@ -1954,12 +1954,16 @@
     var api = window.SPEL.api;
     canvas.style.display = "";
     if (G !== lastG) {
-      clearAll(); lastG = G; lastPieces = 0; lastLook = { "-1": -99, "1": -99 }; camA = G.p.a; carPitch = 0; carRoll = 0; prevV3 = G.p.v; setWeather(G.lesson.weather);
+      clearAll(); lastG = G; lastCourse = G.course; lastPieces = 0; lastLook = { "-1": -99, "1": -99 }; camA = G.p.a; carPitch = 0; carRoll = 0; prevV3 = G.p.v; setWeather(G.lesson.weather);
       // On the real map one sees far: the haze starts later and the painted forest ring moves out.
       var real = !!api.mapArea();
       if (real) { scene.fog.near = 140; scene.fog.far = MAP_R; baseFog = [140, MAP_R]; }
       forest.scale.set(real ? 2.7 : 1, real ? 1.6 : 1, real ? 2.7 : 1);
       camera.far = real ? 720 : 500; camera.updateProjectionMatrix();
+    } else if (G.course !== lastCourse) {
+      // Course resynced seamlessly onto a real street: drop old course-bound roadside props without clearing map tiles.
+      objs.forEach(drop); signMeshes.forEach(function (o) { drop(o.obj); }); lightSets.forEach(function (o) { o.groups.forEach(drop); });
+      objs = []; signMeshes = []; lightSets = []; railSets = []; groundAt = null; lastPieces = 0; lastCourse = G.course;
     }
     var A3 = api.mapArea();
     if (A3 !== hFor || (A3 && A3.hg) !== hgFor) setHills(A3);
@@ -2046,7 +2050,7 @@
     beam.target.position.y = p.high ? -0.9 : -1.6;
     var kmh = Math.round(Math.abs(p.v) * 3.6);
     var rpmFrac = kmh < 2 ? 0.13 : Math.min(0.92, 0.16 + ((kmh % 28) / 28) * 0.48 + (kmh / 160) * 0.28 + Math.max(0, accel) * 0.04);
-    drawCluster(kmh, G.limit || pc.limit, p.blink, Math.floor(G.t * 2.6) % 2 === 0, night && p.high, Math.max(0, p.s) / 1000, rpmFrac);
+    drawCluster(kmh, G.limit || pc.limit, p.blink, Math.floor(G.t * 2.6) % 2 === 0, night && p.high, (Math.max(0, p.s) + (G.distOff || 0)) / 1000, rpmFrac);
     var revActive = !!(gearR || G.revCam);
     if (infoScr) infoScr.visible = !revActive;
     if (revScr) revScr.visible = revActive;

@@ -326,9 +326,9 @@
     if (A.segs) return A.segs;
     var g = A.segs = {};
     A.edges.concat(A.lines || []).forEach(function (e) {
-      var w = mapRoadWidth(e) / 2 + mapWalk(e) / 2, P = e.dpts || e.pts;
+      var rw = mapRoadWidth(e) / 2, w = rw + mapWalk(e) / 2, P = e.dpts || e.pts;
       for (var i = 1; i < P.length; i++) {
-        var a = P[i - 1], b = P[i], sg = { a: a, b: b, w: w };
+        var a = P[i - 1], b = P[i], sg = { a: a, b: b, w: w, rw: rw };
         var x0 = Math.floor((Math.min(a.x, b.x) - 10) / 60), x1 = Math.floor((Math.max(a.x, b.x) + 10) / 60);
         var y0 = Math.floor((Math.min(a.y, b.y) - 10) / 60), y1 = Math.floor((Math.max(a.y, b.y) + 10) / 60);
         for (var gx = x0; gx <= x1; gx++) for (var gy = y0; gy <= y1; gy++) (g[gx + "," + gy] = g[gx + "," + gy] || []).push(sg);
@@ -340,6 +340,13 @@
     return (segGrid(A)[Math.floor(x / 60) + "," + Math.floor(y / 60)] || []).some(function (s) {
       var dx = s.b.x - s.a.x, dy = s.b.y - s.a.y, l2 = dx * dx + dy * dy || 1e-6, f = clamp(((x - s.a.x) * dx + (y - s.a.y) * dy) / l2, 0, 1);
       return Math.hypot(s.a.x + dx * f - x, s.a.y + dy * f - y) < s.w + m;
+    });
+  }
+  function onRealAsphalt(A, x, y, m) {
+    var pad = m || 0;
+    return (segGrid(A)[Math.floor(x / 60) + "," + Math.floor(y / 60)] || []).some(function (s) {
+      var dx = s.b.x - s.a.x, dy = s.b.y - s.a.y, l2 = dx * dx + dy * dy || 1e-6, f = clamp(((x - s.a.x) * dx + (y - s.a.y) * dy) / l2, 0, 1);
+      return Math.hypot(s.a.x + dx * f - x, s.a.y + dy * f - y) < s.rw + pad;
     });
   }
   function pickSpecies(r, forestBias) {
@@ -1438,12 +1445,28 @@
   // He steers: a simple car model moves the car, and its place along the course is worked out from where it is.
   function project(s) {
     var p = G.p;
-    for (var k = 0; k < 5; k++) {
+    for (var k = 0; k < 8; k++) {
       var q = G.course.poseAt(s), along = (p.x - q.x) * Math.sin(q.a) - (p.y - q.y) * Math.cos(q.a);
-      s += clamp(along, -8, 8);
+      s += clamp(along, -25, 25);
       if (Math.abs(along) < 0.01) break;
     }
     return s;
+  }
+  // If on a real map the driver ever ends up far from the planned course (e.g. taking a high-speed shortcut
+  // or cutting across a roundabout) while back on real asphalt, re-anchor the course cleanly under the car.
+  function resyncRealCourse(A) {
+    var p = G.p;
+    if (!window.RIKTIG || G.t - (G.resyncT || -99) < 2.5) return false;
+    var st = window.RIKTIG.steps(A, { at: { x: p.x, y: p.y }, heading: p.a, resync: true, dest: G.gps, jh: JH, rbArm: RB.arm });
+    if (!st || !st.length) return false;
+    G.resyncT = G.t;
+    G.distOff = (G.distOff || 0) + Math.max(0, p.s);
+    G.course = new Course(st, G);
+    G.course.build();
+    G.npcs = G.npcs.filter(function (n) { return !n.owner && n.mode !== "path"; });
+    p.s = project(0); p.d = sideOf(p.s); p.td = p.d; G.prevS = p.s; G.lane = null;
+    G.gpsKey = null;
+    return true;
   }
   function sideOf(s) {
     var p = G.p, q = G.course.poseAt(s);
@@ -1474,6 +1497,12 @@
     if (pend && pend.kind === "junction") manualJunction(pend);
     else if (pend && pend.kind === "round") manualRound(pend);
     if (G.crashed) return;
+    // On a real map, if the car is far from the planned course but driving on real asphalt, resync smoothly.
+    var MA = mapArea();
+    if (MA) {
+      var qNow = G.course.poseAt(p.s);
+      if (Math.hypot(p.x - qNow.x, p.y - qNow.y) > 36 && onRealAsphalt(MA, p.x, p.y, 1.5) && resyncRealCourse(MA)) return;
+    }
     var pc = curPiece();
     if (pc.kind === "round" && !(pc.st.real && pc.st.turn) && Math.hypot(p.x - pc.C.x, p.y - pc.C.y) < pc.g.island + 0.45) crash("Du körde upp på mitten av cirkulationsplatsen!", "island:" + pc.index);
     // While turning inside an open junction, do not let projection onto the approach road trigger an off-road warning.
@@ -1496,7 +1525,7 @@
         right = eR(pc) + (pc.parking ? 2.5 : 0) + (st.bus && Math.abs(t - st.bus.s) < 16 ? 3.5 : 0); left = eL(pc);
         give = pc.env === "stad" ? (st.noWalk ? 0.85 : 0.65) : 2.2;
       }
-      if (p.d + CAR.hw > right + give || p.d - CAR.hw < left - give)
+      if ((p.d + CAR.hw > right + give || p.d - CAR.hw < left - give) && !(MA && onRealAsphalt(MA, p.x, p.y, 0.45)))
         crash(pc.env === "stad" && pc.kind === "road" && !st.noWalk ? "Du körde upp på trottoaren!" : "Du körde av vägen!", "offroad:" + pc.index);
     }
     // Changing lanes: the blinker has to be on first.
@@ -1530,8 +1559,8 @@
     return [{ x: 1.75, y: -JH }].concat(turnLocal(dir, 0, 0).slice(1));
   }
   function manualJunction(pc) {
-    var p = G.p, L = localTo(pc.C);
-    if (!pc.entered && L.w > -JH - 1.5) {
+    var p = G.p, L = localTo(pc.C), distC = Math.hypot(L.u, L.w), MA = mapArea();
+    if (!pc.entered && (L.w > -JH - 2.5 || distC < JH + 4)) {
       pc.entered = true; pc.entryBlink = p.blink; pc.entryBlinkS = p.blinkS; pc.maxV = 0;
       var guess = p.blink && armOk(pc, p.blink) ? p.blink : armOk(pc, 0) ? 0 : pc.want;
       if (pc.st.ctrl === "stopp" && !pc.stopped) fault("stop:" + pc.index, "Du stannade inte vid stopplinjen. Vid stopplikt ska bilen stå helt still.", true);
@@ -1542,7 +1571,7 @@
     var dir, idx = -1;
     if (pc.st.jx) {
       // A real crossing: out past the middle, match the street whose lane the car is on (removing right-lane bias).
-      if (Math.hypot(L.u, L.w) < JH + 1.5) return;
+      if (distC < JH + 1.5) return;
       if (L.w < -JH + 0.5 && Math.abs(L.u - 1.75) < 5) return;
       var bestSc = 1e9;
       pc.st.jx.arms.forEach(function (a, i) {
@@ -1550,9 +1579,21 @@
         var along = L.u * dx + L.w * dy, side = L.u * dy - L.w * dx;
         if (along < 4) return;
         var sc = Math.abs(side - 1.75);
-        if (side >= -6.0 && side <= 7.5 && sc < bestSc) { bestSc = sc; idx = i; }
+        if (side >= -6.5 && side <= 8.0 && sc < bestSc) { bestSc = sc; idx = i; }
       });
-      if (idx < 0) { crash("Du körde av vägen!", "jxoff:" + pc.index); return; }
+      // High-speed / wide-corner fallback: match the nearest exit arm by direction so pending never gets stuck behind the car.
+      if (idx < 0 && distC > JH + 6) {
+        var carAng = Math.atan2(L.w, L.u), bestDa = 55 * DEG;
+        pc.st.jx.arms.forEach(function (a, i) {
+          var da = Math.abs(angDiff(a.a * DEG, carAng));
+          if (da < bestDa) { bestDa = da; idx = i; }
+        });
+        if (idx >= 0 && !(MA && onRealAsphalt(MA, p.x, p.y, 0.5))) crash("Du körde av vägen!", "jxoff:" + pc.index);
+      }
+      if (idx < 0) {
+        if (!(MA && onRealAsphalt(MA, p.x, p.y, 0.5))) crash("Du körde av vägen!", "jxoff:" + pc.index);
+        return;
+      }
       dir = pc.st.jx.arms[idx].dir;
     } else {
       dir = L.w > JH + 1.5 && Math.abs(L.u) < JH ? 0 : L.u > JH + 1.5 ? 1 : L.u < -JH - 1.5 ? -1 : null;
@@ -1576,10 +1617,11 @@
     p.s = project(pc.s0 + pc.len); p.d = sideOf(p.s); G.prevS = p.s; G.lane = null;
   }
   function manualRound(pc) {
-    var p = G.p, t = p.s - pc.s0;
-    if (t < pc.joinT + 4) return;
-    var L = localTo(pc.C), r = Math.hypot(L.u, L.w);
-    if (r < pc.g.outer + 2.5) return;
+    var p = G.p, t = p.s - pc.s0, L = localTo(pc.C), r = Math.hypot(L.u, L.w), MA = mapArea();
+    if (!pc.entered && (r < pc.g.outer + 3 || L.w > -pc.g.outer + 2 || t >= pc.joinT)) pc.entered = true;
+    if (!pc.entered || r < pc.g.outer + 2.5) return;
+    // Still on the entry arm before entering the circle: do not exit prematurely.
+    if (L.w < -pc.g.outer + 1 && Math.abs(L.u) < 7 && t < pc.joinT + 4) return;
     // The exit whose lane the car left along (removing right-lane bias).
     var arm = null, bestSc = 1e9;
     pc.armList.forEach(function (a) {
@@ -1587,13 +1629,29 @@
       var along = L.u * dx + L.w * dy, side = L.u * dy - L.w * dx;
       if (along < pc.g.outer - 1) return;
       var sc = Math.abs(side - 1.75);
-      if (side >= -5.5 && side <= 7.0 && sc < bestSc) { bestSc = sc; arm = a; }
+      if (side >= -6.5 && side <= 8.0 && sc < bestSc) { bestSc = sc; arm = a; }
     });
-    if (arm === null) { crash("Du körde av vägen!", "rboff:" + pc.index); return; }
+    // High-speed / wide-exit fallback: match the nearest exit arm by direction so pending never gets stuck.
+    if (arm === null && !pc.st.turn && r > pc.g.outer + 5) {
+      var carAng = Math.atan2(L.w, L.u), bestDa = 55 * DEG;
+      pc.armList.forEach(function (a) {
+        var da = Math.abs(angDiff(a * DEG, carAng));
+        if (da < bestDa) { bestDa = da; arm = a; }
+      });
+      if (arm !== null && !(MA && onRealAsphalt(MA, p.x, p.y, 0.5))) crash("Du körde av vägen!", "rboff:" + pc.index);
+    }
+    if (arm === null) {
+      if (pc.st.turn) { if (G.t - (pc.edgeWarnT || -99) > 4) { pc.edgeWarnT = G.t; say("Här tar kartan slut — vänd tillbaka!", "warn"); } return; }
+      if (!(MA && onRealAsphalt(MA, p.x, p.y, 0.5))) crash("Du körde av vägen!", "rboff:" + pc.index);
+      return;
+    }
     var cand = pc.exitAt.filter(function (ex) { return ex.a === arm && ex.t <= t + 25; });
     var ex = cand.length ? cand[cand.length - 1] : pc.exitAt.filter(function (e) { return e.a === arm; })[0];
     var k = ((ex.k - 1) % pc.nExits) + 1; pc.exitK = k;
-    if (pc.st.turn && k !== 4) { crash("Du körde av vägen!", "rboff:" + pc.index); return; }
+    if (pc.st.turn && k !== 4) {
+      if (G.t - (pc.edgeWarnT || -99) > 4) { pc.edgeWarnT = G.t; say("Här tar kartan slut — vänd tillbaka!", "warn"); }
+      return;
+    }
     if (k !== pc.want) fault("route:" + pc.index, "Fel avfart. Vi skulle ta avfart nummer " + pc.want + ".", false);
     if (p.blink !== 1 && !pc.st.turn) fault("blink:" + pc.index, "Blinka höger innan du kör ut ur cirkulationsplatsen.", false);
     pc.poly = polyG(pc.C, roundLocal(270, ex.th, ex.a, 0, 0, pc.g)); pc.len = pc.poly.len; pc.open = false;
@@ -3472,7 +3530,7 @@
     nb.hidden = !fresh.length;
     nb.textContent = fresh.map(function (bd) { return "Nytt märke: " + bd.icon + " " + bd.name; }).join("  ·  ");
     var v = document.getElementById("verdict");
-    var km = Math.max(0, G.p.s) / 1000, mins = Math.round(G.t / 60);
+    var km = (Math.max(0, G.p.s) + (G.distOff || 0)) / 1000, mins = Math.round(G.t / 60);
     v.textContent = endless && G.gps && !G.crashed && G.finishT >= 0 ? "Framme vid " + G.gps + "! " + (km < 1 ? Math.round(km * 1000) + " meter" : km.toFixed(1).replace(".", ",") + " km") : endless ? (G.crashed ? "Krock efter " : "Du körde ") + (km < 1 ? Math.round(km * 1000) + " meter" : km.toFixed(1).replace(".", ",") + " km") + (mins >= 1 ? " på " + mins + " min" : "")
       : G.lesson.exam ? (ok ? "Godkänd på uppkörningen!" : "Underkänd den här gången") : ok ? "Godkänd!" : "Inte godkänd än";
     v.className = "verdict " + (ok || endless && !G.crashed ? "ok" : "no");

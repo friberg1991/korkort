@@ -1073,7 +1073,7 @@
   // The steps for a drive in the area: the first road, then one road and junction more each time the
   // car leaves a junction (steps.onExit, called by the course when a junction or roundabout is decided).
   function steps(area, opts) {
-    var run = { area: area, jh: opts.jh, rbArm: opts.rbArm, env: null, limit: null, used: {}, prevUsed: {}, name: area.name || "", first: true };
+    var run = { area: area, jh: opts.jh, rbArm: opts.rbArm, env: null, limit: null, used: {}, prevUsed: {}, name: area.name || "", first: !opts.resync };
     RR = area.rRoads || R_ROADS; RD = area.rDrive || R_DRIVE;
     if (opts.dest) { run.dest = opts.dest; run.dist = routeTo(area, opts.dest); }
     area.edges.forEach(function (e) { e.seen = 0; });
@@ -1083,19 +1083,23 @@
     area.edges.forEach(function (e) {
       // A spot picked on the map may start on any drivable road there, service roads (industrial areas)
       // and short bits between junctions too; a place searched for starts on a proper street.
-      if ((opts.at ? e.len < 20 : e.rank < 1 || e.len < 60) || !(LIVE[e.i * 2] || LIVE[e.i * 2 + 1])) return;
+      if ((opts.resync ? e.len < 8 : opts.at ? e.len < 20 : e.rank < 1 || e.len < 60) || !(LIVE[e.i * 2] || LIVE[e.i * 2 + 1])) return;
       for (var i = 1; i < e.pts.length; i++) {
         var a = e.pts[i - 1], b = e.pts[i], dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy || 1e-6;
         var f = Math.max(0, Math.min(1, ((ax - a.x) * dx + (ay - a.y) * dy) / l2)), x = a.x + dx * f, y = a.y + dy * f, d = Math.hypot(x - ax, y - ay);
-        if (d < bd) { bd = d; best = { e: e, t: e.lf.cum[i - 1] + Math.sqrt(l2) * f }; }
+        if (d < bd) { bd = d; best = { e: e, t: e.lf.cum[i - 1] + Math.sqrt(l2) * f, segA: headingOf(dx, dy) }; }
       }
     });
     var out = [];
     if (!best) return out;
     var dirs = [true, false].filter(function (f) { return LIVE[hk(H(best.e, f))]; }), f = pick(dirs);
+    if (opts.heading != null && dirs.length > 1) {
+      var dF = Math.abs(angDiff(best.segA, opts.heading)), dB = Math.abs(angDiff(best.segA + Math.PI, opts.heading));
+      f = dF <= dB ? true : false;
+    }
     var h = H(best.e, f), leg = legFrom(h), off = f ? best.t : best.e.len - best.t;
     var cutE = leg.kind === "junction" ? run.jh : leg.kind === "round" ? rbGeom(leg.end, run.rbArm).arm : run.rbArm;
-    off = Math.max(0, Math.min(off, leg.line.len - cutE - 80));
+    off = Math.max(0, Math.min(off, leg.line.len - cutE - (opts.resync ? 14 : 80)));
     legSteps(run, leg, "start", off, null).forEach(function (s) { out.push(s); });
     out.start = out[0].start;   // the game's world is the map's: the course starts on the real road
     out.onExit = function (pc, course) {
