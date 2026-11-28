@@ -381,7 +381,7 @@
     return c;
   }
   function landsNear(A, x0, y0, x1, y1) { return (A.lands || []).filter(function (l) { return l.bb[2] > x0 && l.bb[0] < x1 && l.bb[3] > y0 && l.bb[1] < y1; }); }
-  var LAND = { ind: "#9a9e8b", forest: "#4e763a", scrub: "#64894b", park: "#79a85b", field: "#b6bd74", parking: "#646970", water: "#437ca8", pitch: "#58a346" };
+  var LAND = { ind: "#9a9e8b", forest: "#4e763a", scrub: "#64894b", park: "#79a85b", field: "#b6bd74", parking: "#646970", water: "#336e9e", pitch: "#58a346" };
   function drawLands(A, x, y, r) {
     var ls = landsNear(A, x - r, y - r, x + r, y + r);
     ["ind", "field", "park", "scrub", "forest", "parking", "water", "pitch"].forEach(function (k) {
@@ -462,6 +462,13 @@
       for (var gy = Math.floor((y - r) / 60); gy <= Math.floor((y + r) / 60); gy++) cellParked(A, gx + "," + gy).forEach(function (c) { out.push(c); });
     return out;
   }
+  function mapBusStopsNear(A, x, y, r) {
+    if (!A || !A.busGrid) return [];
+    var out = [];
+    for (var gx = Math.floor((x - r) / 60); gx <= Math.floor((x + r) / 60); gx++)
+      for (var gy = Math.floor((y - r) / 60); gy <= Math.floor((y + r) / 60); gy++) (A.busGrid[gx + "," + gy] || []).forEach(function (b) { out.push(b); });
+    return out;
+  }
   function drawMap(x, y, r, all, part) {
     var A = mapArea();
     if (!A) return;
@@ -530,6 +537,16 @@
       var c1 = t.kind === "spruce" ? "#294f2e" : t.kind === "pine" ? "#355e36" : t.kind === "birch" ? "#548a42" : COL.tree;
       var c2 = t.kind === "spruce" ? "#38683b" : t.kind === "pine" ? "#457544" : t.kind === "birch" ? "#72ad58" : COL.treeLight;
       disc("rgba(0,0,0,0.18)", t.x + 0.5, t.y + 0.7, t.r); disc(c1, t.x, t.y, t.r); disc(c2, t.x - t.r * 0.25, t.y - t.r * 0.25, t.r * 0.55);
+    });
+    mapBusStopsNear(A, x, y, r).forEach(function (b) {
+      ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.a);
+      if (b.shelter) {
+        ctx.fillStyle = "rgba(0,0,0,0.2)"; ctx.fillRect(-0.65, -2.05, 1.5, 4.3);
+        ctx.fillStyle = "#3a4048"; ctx.fillRect(-0.75, -2.1, 1.5, 4.2);
+        ctx.fillStyle = "#7cb5d6"; ctx.fillRect(-0.55, -1.8, 1.1, 3.6);
+      }
+      disc("#1d5cb8", -0.5, -2.5, 0.55); disc("#f8c628", -0.5, -2.5, 0.34);
+      ctx.restore();
     });
   }
   // Houses from the map, and trees where there is room.
@@ -2163,7 +2180,8 @@
       if (f.state === "open" && f.used && !f.praised && p.s > f.s + 5 && !G.faultKeys.rail) { f.praised = true; }
     } else if (f.kind === "bus") {
       if (!f.bus) {
-        f.bus = new PathCar({ s: f.s, d: 3.5, v: 0, kind: "bus", color: "#d33a3a" });
+        var realStop = f.pc && f.pc.st.bus && f.pc.st.bus.real;
+        f.bus = new PathCar({ s: f.s, d: realStop ? 1.5 : 3.5, v: 0, kind: "bus", color: realStop ? "#e6b800" : "#d33a3a" });
         f.bus.busState = "wait"; G.npcs.push(f.bus);
       }
       var b = f.bus;
@@ -2569,7 +2587,7 @@
     (st.puddles || []).forEach(function (pw) {
       ctx.fillStyle = "rgba(40,70,110,0.55)"; ctx.beginPath(); ctx.ellipse(0, -pw, 1.6, 4.5, 0, 0, Math.PI * 2); ctx.fill();
     });
-    if (st.bus) {
+    if (st.bus && !st.bus.real) {
       var bw = st.bus.s;
       ctx.fillStyle = COL.asph; ctx.fillRect(1.75, -bw - 14, 3.5, 28);
       ctx.beginPath(); ctx.moveTo(1.75, -bw + 14); ctx.lineTo(5.25, -bw + 14); ctx.lineTo(1.75, -bw + 30); ctx.fill();
@@ -3221,6 +3239,7 @@
     }
     updateCam(dt);
     var use3d = store.view3d && window.SPEL3D && window.SPEL3D.ready();
+    gameEl.classList.toggle("in3d", !!use3d);
     cv.style.display = use3d ? "none" : "";
     document.getElementById("hud").style.display = use3d ? "none" : "";
     if (use3d) { window.SPEL3D.render(G, dt); drawHud(); }
@@ -4102,7 +4121,7 @@
     run: function (dt, n) { for (var i = 0; i < n && G && !G.over; i++) update(dt); },
     draw: function () { draw(); },
     api: { paint: paintGround, npcPose: npcPose, lightFor: lightFor, toG: toG, rot: rot, signImg: signImg, angDiff: angDiff,
-      barrierDown: barrierDown, hAt: hAt, mapArea: mapArea, roadWidth: mapRoadWidth, walkWidth: mapWalk, housesNear: mapHousesNear, treesNear: mapTreesNear, parkedNear: mapParkedNear, roundPath: function (pc, k) { var ex = pc.exitAt[k - 1]; return polyG(pc.C, roundLocal(270, ex.th, ex.a, 0, 30, pc.g)); }, turnPath: function (pc, dir) { return polyG(pc.C, myPath(pc, dir, pc.st.jx ? pickArm(pc, dir) : -1)); }, JH: JH, HW: HW, RB: RB, COL: COL } };
+      barrierDown: barrierDown, hAt: hAt, slopeAt: slopeAt, mapArea: mapArea, roadWidth: mapRoadWidth, walkWidth: mapWalk, housesNear: mapHousesNear, treesNear: mapTreesNear, parkedNear: mapParkedNear, busStopsNear: mapBusStopsNear, roundPath: function (pc, k) { var ex = pc.exitAt[k - 1]; return polyG(pc.C, roundLocal(270, ex.th, ex.a, 0, 30, pc.g)); }, turnPath: function (pc, dir) { return polyG(pc.C, myPath(pc, dir, pc.st.jx ? pickArm(pc, dir) : -1)); }, JH: JH, HW: HW, RB: RB, COL: COL } };
 
   buildMenu();
   show("menu");

@@ -10,9 +10,11 @@ const NAME = process.argv[2] || "eskilstuna", [LAT, LON, R_ROADS, R_HOUSES] = PL
 const ROADS = "service|motorway|motorway_link|trunk|primary|secondary|tertiary|unclassified|residential|living_street|road|trunk_link|primary_link|secondary_link|tertiary_link";
 const KEEP = ["highway", "name", "ref", "oneway", "maxspeed", "junction", "motor_vehicle", "motorcar", "access", "area", "crossing", "traffic_calming",
   "service", "bridge", "layer", "lanes", "lanes:forward", "lanes:backward", "turn:lanes", "turn:lanes:forward", "turn:lanes:backward", "width"];
-// "ytor" as a second word fetches only the ground areas and adds them to the existing file
-// (a big town in one go can be too much for the map server).
-const ONLY_LAND = process.argv[3] === "ytor";
+// "ytor" fetches only ground areas; "berika" enriches an existing map with bus stops, building types/colours,
+// cycleways, railways and a finer elevation grid without refetching roads/forests.
+const MODE = process.argv[3] || "";
+const ONLY_LAND = MODE === "ytor";
+const ENRICH = MODE === "berika";
 // Ground: forest, water, sports pitches, parks and fields, so the map looks like the satellite image;
 // then single trees and rows of trees (along streets, in yards), each drawn where the map has it.
 const qLand = `[out:json][timeout:300];` +
@@ -24,6 +26,11 @@ const qLand = `[out:json][timeout:300];` +
   `way["landuse"~"^(industrial|commercial|retail)$"](around:${R_HOUSES},${LAT},${LON});rel["landuse"~"^(industrial|commercial|retail)$"](around:${R_HOUSES},${LAT},${LON});` +
   `way["highway"~"^(cycleway|footway)$"](around:${R_HOUSES},${LAT},${LON});way["railway"="rail"](around:${R_HOUSES},${LAT},${LON}););out geom qt;` +
   `node["natural"="tree"](around:${R_HOUSES},${LAT},${LON});out qt;way["natural"="tree_row"](around:${R_HOUSES},${LAT},${LON});out geom qt;`;
+const qExtras = `[out:json][timeout:300];` +
+  `(node["highway"="bus_stop"](around:${R_ROADS},${LAT},${LON});` +
+  `node["public_transport"="platform"]["bus"="yes"](around:${R_ROADS},${LAT},${LON}););out body qt;` +
+  `(way["highway"~"^(cycleway|footway)$"](around:${R_HOUSES},${LAT},${LON});` +
+  `way["railway"="rail"](around:${R_HOUSES},${LAT},${LON}););out geom qt;`;
 // Service roads, but not driveways, car park aisles or private roads (riktig.js NOT_SERVICE).
 const NOT_SERVICE = '["service"!~"^(driveway|parking_aisle|drive-through|emergency_access)$"]["access"!~"^(private|no)$"]';
 const qRoads = `[out:json][timeout:300];way["highway"~"^(${ROADS})$"]${NOT_SERVICE}(around:${R_ROADS},${LAT},${LON});out body qt;node(w);out body qt;`;
@@ -78,11 +85,30 @@ function tagsOf(t) { if (!t) return null; const o = {}; let any = false; KEEP.fo
     }
     throw new Error("overpass: inget svar");
   };
-  const parts = ONLY_LAND ? [qLand] : [qRoads, qHouses, qLand];
+  const parts = ONLY_LAND ? [qLand] : ENRICH ? [qExtras, qHouses] : [qRoads, qHouses, qLand, qExtras];
   const json = { elements: [] };
   for (const q of parts) { const j = await ask(q); json.elements = json.elements.concat(j.elements); json.osm3s = json.osm3s || j.osm3s; console.log("del klar:", j.elements.length, "saker"); }
-  const out = { lat: LAT, lon: LON, rRoads: R_ROADS, rHouses: R_HOUSES, date: json.osm3s && json.osm3s.timestamp_osm_base, n: [], w: [], b: [], a: [], t: [], p: [], r: [] };
+  const out = { lat: LAT, lon: LON, rRoads: R_ROADS, rHouses: R_HOUSES, date: json.osm3s && json.osm3s.timestamp_osm_base, n: [], w: [], b: [], a: [], t: [], p: [], r: [], bs: [] };
   const flat = geo => { const g = []; geo.forEach(p => { g.push(r5(p.lat), r5(p.lon)); }); return g; };
+  const bInfo = t => {
+    let bt = t.building && t.building !== "yes" ? t.building : "";
+    if (t.amenity === "place_of_worship" || bt === "church" || bt === "chapel") bt = "church";
+    else if (t.amenity === "school" || t.amenity === "kindergarten") bt = "school";
+    else if (t.amenity === "hospital") bt = "hospital";
+    else if (t.amenity === "fuel") bt = "fuel";
+    const lv = parseFloat(t["building:levels"]) || (parseFloat(t.height) > 0 ? Math.max(1, Math.round(parseFloat(t.height) / 3)) : 0);
+    const col = (t["building:colour"] || t.colour || "").trim();
+    return { bt, lv, col };
+  };
+  const pushBuilding = (id, t, geo) => {
+    if (t.building === "roof" && t.amenity !== "fuel") return;
+    const info = bInfo(t);
+    const row = [id, info.lv, flat(geo)];
+    if (info.bt || info.col) row.push(info.bt || "");
+    if (info.col) row.push(info.col);
+    out.b.push(row);
+  };
+  const seenBus = new Set();
   // A tree row becomes a tree every 8 m along it.
   const rowTrees = geo => {
     for (let i = 1; i < geo.length; i++) {
@@ -91,12 +117,19 @@ function tagsOf(t) { if (!t) return null; const o = {}; let any = false; KEEP.fo
     }
   };
   json.elements.forEach(e => {
+    if (e.type === "node" && e.tags && (e.tags.highway === "bus_stop" || (e.tags.public_transport === "platform" && e.tags.bus === "yes"))) {
+      const key = r5(e.lat) + "," + r5(e.lon);
+      if (!seenBus.has(key)) {
+        seenBus.add(key);
+        const sh = e.tags.shelter === "yes" ? 1 : e.tags.shelter === "no" ? 0 : (e.tags.bench === "yes" ? 1 : 0);
+        out.bs.push([r5(e.lat), r5(e.lon), e.tags.name || "", sh]);
+      }
+      return;
+    }
     if (e.type === "node" && e.tags && e.tags.natural === "tree" && !e.tags.highway) { out.t.push(r5(e.lat), r5(e.lon)); return; }
     if (e.type === "way" && e.tags && e.tags.natural === "tree_row" && e.geometry) { rowTrees(e.geometry); return; }
     if (e.type === "relation" && e.tags && e.tags.building && e.members) {
-      if (e.tags.building === "roof") return;
-      const lv = parseFloat(e.tags["building:levels"]) || 0;
-      rings(e.members).forEach((r, ri) => out.b.push([e.id * 10 + ri, lv, flat(r)]));
+      rings(e.members).forEach((r, ri) => pushBuilding(e.id * 10 + ri, e.tags, r));
       return;
     }
     if (e.type === "way" && e.tags && e.tags.railway === "rail" && e.geometry && e.geometry.length > 1) { out.r.push(flat(e.geometry)); return; }
@@ -109,32 +142,39 @@ function tagsOf(t) { if (!t) return null; const o = {}; let any = false; KEEP.fo
     }
     if (e.type === "node") { const t = tagsOf(e.tags); out.n.push(t ? [e.id, r5(e.lat), r5(e.lon), t] : [e.id, r5(e.lat), r5(e.lon)]); }
     else if (e.type === "way" && e.tags && e.tags.building) {
-      if (e.tags.building === "roof" || !e.geometry) return;
-      const g = []; e.geometry.forEach(p => { g.push(r5(p.lat), r5(p.lon)); });
-      out.b.push([e.id, parseFloat(e.tags["building:levels"]) || 0, g]);
+      if (!e.geometry) return;
+      pushBuilding(e.id, e.tags, e.geometry);
     } else if (e.type === "way" && e.tags && e.tags.highway && e.nodes) out.w.push([e.id, e.nodes, tagsOf(e.tags)]);
   });
-  // Hills: the ground's height every 120 m as far out as the roads (riktig.js H_STEP and heights()),
-  // 100 points a call, one at a time; Open-Meteo counts such a call as 10 of its 600 a minute, so on
-  // a 429 it waits a minute. Rows north to south, west to east; raw, riktig.js smooths them.
-  const HS = 120, HR = R_ROADS + 100, HN = Math.ceil(2 * HR / HS) + 1, K = 111320, KX = K * Math.cos(LAT * Math.PI / 180), hpts = [];
-  for (let j = 0; j < HN; j++) for (let i = 0; i < HN; i++) hpts.push([LAT - (-HR + j * HS) / K, LON + (-HR + i * HS) / KX]);
-  const hs = [];
-  for (let b = 0; b < hpts.length; b += 100) {
-    const part = hpts.slice(b, b + 100);
-    const url = "https://api.open-meteo.com/v1/elevation?latitude=" + part.map(q => q[0].toFixed(5)).join(",") + "&longitude=" + part.map(q => q[1].toFixed(5)).join(",");
-    for (let tries = 0; ; tries++) {
-      const res = await fetch(url).catch(() => null);
-      if (res && res.ok) { (await res.json()).elevation.forEach(h => hs.push(Math.round(h * 10) / 10)); break; }
-      if (tries >= 5) throw new Error("höjder: inget svar");
-      console.log("höjder:", res ? res.status : "inget svar", "- väntar en minut");
-      await new Promise(ok => setTimeout(ok, 60000));
-    }
-  }
-  out.hg = { r: HR, step: HS, n: HN, h: hs };
-  console.log("höjder klara:", hs.length, "punkter,", Math.min(...hs), "till", Math.max(...hs), "m");
   const file = path.join(__dirname, "..", NAME + ".json");
-  if (ONLY_LAND) { const old = JSON.parse(fs.readFileSync(file, "utf8")); out.n = old.n; out.w = old.w; out.b = old.b; out.hg = old.hg || out.hg; }
+  const old = (ONLY_LAND || ENRICH) && fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
+  if (old && old.hg) {
+    out.hg = old.hg;
+    console.log("behåller befintliga höjder:", out.hg.h.length, "punkter (steg " + out.hg.step + " m)");
+  } else {
+    // Hills: finer grid (75 m for Skogstorp, 100 m for Eskilstuna) from Copernicus DEM via Open-Meteo.
+    const HS = R_ROADS <= 2600 ? 75 : 100, HR = R_ROADS + 100, HN = Math.ceil(2 * HR / HS) + 1, K = 111320, KX = K * Math.cos(LAT * Math.PI / 180), hpts = [];
+    for (let j = 0; j < HN; j++) for (let i = 0; i < HN; i++) hpts.push([LAT - (-HR + j * HS) / K, LON + (-HR + i * HS) / KX]);
+    const hs = [];
+    for (let b = 0; b < hpts.length; b += 100) {
+      const part = hpts.slice(b, b + 100);
+      const url = "https://api.open-meteo.com/v1/elevation?latitude=" + part.map(q => q[0].toFixed(5)).join(",") + "&longitude=" + part.map(q => q[1].toFixed(5)).join(",");
+      for (let tries = 0; ; tries++) {
+        const res = await fetch(url).catch(() => null);
+        if (res && res.ok) { (await res.json()).elevation.forEach(h => hs.push(Math.round(h * 10) / 10)); break; }
+        if (tries >= 5) throw new Error("höjder: inget svar");
+        console.log("höjder:", res ? res.status : "inget svar", "- väntar en minut");
+        await new Promise(ok => setTimeout(ok, 60000));
+      }
+    }
+    out.hg = { r: HR, step: HS, n: HN, h: hs };
+    console.log("höjder klara:", hs.length, "punkter (steg " + HS + " m),", Math.min(...hs), "till", Math.max(...hs), "m");
+  }
+  if (old) {
+    out.n = old.n; out.w = old.w;
+    if (ONLY_LAND) { out.b = old.b; out.bs = old.bs || []; }
+    if (ENRICH) { out.a = old.a; out.t = old.t; }
+  }
   fs.writeFileSync(file, JSON.stringify(out));
-  console.log(file, (fs.statSync(file).size / 1e6).toFixed(2) + " MB", out.w.length + " vägar", out.b.length + " hus", out.a.length + " ytor", out.t.length / 2 + " träd");
+  console.log(file, (fs.statSync(file).size / 1e6).toFixed(2) + " MB", out.w.length + " vägar", out.b.length + " hus", out.a.length + " ytor", out.t.length / 2 + " träd", out.bs.length + " busshållplatser", out.p.length + " gång/cykel", out.r.length + " järnväg");
 })().catch(e => { console.error(e); process.exit(1); });

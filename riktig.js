@@ -97,7 +97,8 @@
       'way["natural"~"^(wood|water|scrub)$"]' + ah + ';way["leisure"~"^(pitch|park|playground)$"]' + ah + ';' +
       'way["amenity"="parking"]["parking"!~"^(underground|multi-storey|rooftop)$"]' + ah + ';' +
       'rel["natural"~"^(wood|water)$"]' + ah + ';way["highway"~"^(cycleway|footway)$"]' + ah + ';way["railway"="rail"]' + ah + ';);out geom qt;' +
-      'node["natural"="tree"]' + ah + ';out qt;way["natural"="tree_row"]' + ah + ';out geom qt;';
+      'node["natural"="tree"]' + ah + ';out qt;way["natural"="tree_row"]' + ah + ';out geom qt;' +
+      '(node["highway"="bus_stop"]' + ar + ';node["public_transport"="platform"]["bus"="yes"]' + ar + ';);out body qt;';
     // The hills come from another service at the same time and are added to the area when they come
     // (spel.js and spel3d.js read area.hg each frame); the drive does not wait for them, and is flat
     // without them.
@@ -140,7 +141,8 @@
     });
   }
   // Raw heights (n by n, rows north to south, R metres out from the middle) into the game's grid:
-  // smoothed once and taken from the middle's height. A packed map (verktyg/karta.js) keeps them raw.
+  // lightly Gaussian-smoothed so roof noise disappears while real hills and valleys stay crisp,
+  // and taken from the middle's height. A packed map (verktyg/karta.js) keeps them raw.
   function gridOf(raw, n, R, step) {
     var out = new Float32Array(raw), i, j;
     var src = out.slice();
@@ -148,7 +150,10 @@
       var sum = 0, c = 0;
       for (var dj = -1; dj <= 1; dj++) for (var di = -1; di <= 1; di++) {
         var ii = i + di, jj = j + dj;
-        if (ii >= 0 && jj >= 0 && ii < n && jj < n) { sum += src[jj * n + ii]; c++; }
+        if (ii >= 0 && jj >= 0 && ii < n && jj < n) {
+          var w = (di === 0 && dj === 0) ? 6 : (di === 0 || dj === 0) ? 2 : 1;
+          sum += src[jj * n + ii] * w; c += w;
+        }
       }
       out[j * n + i] = sum / c;
     }
@@ -172,9 +177,10 @@
       m.n.forEach(function (x) { el.push({ type: "node", id: x[0], lat: x[1], lon: x[2], tags: x[3] }); });
       m.w.forEach(function (x) { el.push({ type: "way", id: x[0], nodes: x[1], tags: x[2] }); });
       m.b.forEach(function (x) {
-        var g = [], tags = { building: "yes" };
+        var g = [], tags = { building: x[3] || "yes" };
         for (var i = 0; i < x[2].length; i += 2) g.push({ lat: x[2][i], lon: x[2][i + 1] });
         if (x[1]) tags["building:levels"] = String(x[1]);
+        if (x[4]) tags["building:colour"] = x[4];
         el.push({ type: "way", id: x[0], tags: tags, geometry: g });
       });
       var area = makeArea({ elements: el }, m.lat, m.lon);
@@ -197,6 +203,13 @@
       for (var ti = 0; m.t && ti < m.t.length; ti += 2) {
         var tx = (m.t[ti + 1] - m.lon) * kx, ty = -(m.t[ti] - m.lat) * K, tk = Math.floor(tx / 60) + "," + Math.floor(ty / 60);
         (area.treeGrid[tk] = area.treeGrid[tk] || []).push({ x: tx, y: ty, id: ti });
+      }
+      // Real bus stops from the map, oriented along their nearest street.
+      if (m.bs && m.bs.length) {
+        m.bs.forEach(function (b, bi) {
+          area.busStops.push({ x: (b[1] - m.lon) * kx, y: -(b[0] - m.lat) * K, name: b[2] || "", shelter: !!b[3], id: bi + 1 });
+        });
+        orientBusStops(area);
       }
       var unpackLines = function (arr) {
         return (arr || []).map(function (x) {
@@ -301,7 +314,7 @@
   function makeArea(json, lat0, lon0) {
     var K = 111320, kx = K * Math.cos(lat0 * DEG);
     function P(lat, lon) { return { x: (lon - lon0) * kx, y: -(lat - lat0) * K }; }
-    var nodes = {}, ways = [], houses = [], lands = [], treeGrid = {}, paths = [], rails = [], treeId = 0;
+    var nodes = {}, ways = [], houses = [], lands = [], treeGrid = {}, paths = [], rails = [], busStops = [], treeId = 0, busId = 0;
     function pushTree(x, y) {
       var tk = Math.floor(x / 60) + "," + Math.floor(y / 60);
       (treeGrid[tk] = treeGrid[tk] || []).push({ x: x, y: y, id: (treeId += 2) });
@@ -318,6 +331,9 @@
       if (e.type === "node") {
         var p = P(e.lat, e.lon); p.id = e.id; p.tags = e.tags || null; nodes[e.id] = p;
         if (e.tags && e.tags.natural === "tree" && !e.tags.highway) pushTree(p.x, p.y);
+        if (e.tags && (e.tags.highway === "bus_stop" || (e.tags.public_transport === "platform" && e.tags.bus === "yes"))) {
+          busStops.push({ x: p.x, y: p.y, name: e.tags.name || "", shelter: e.tags.shelter === "yes" || e.tags.bench === "yes", id: ++busId });
+        }
         return;
       }
       if (!e.tags) return;
@@ -412,17 +428,59 @@
     });
     var grid = {};
     houses.forEach(function (h) { var k = Math.floor(h.cx / 60) + "," + Math.floor(h.cy / 60); (grid[k] = grid[k] || []).push(h); });
-    return { ok: edges.some(function (e) { return e.rank >= 1 && e.len > 50; }), verts: verts, edges: edges, lines: lines, grid: grid, houses: houses.length, lands: lands, treeGrid: treeGrid, paths: paths, rails: rails };
+    var area = { ok: edges.some(function (e) { return e.rank >= 1 && e.len > 50; }), verts: verts, edges: edges, lines: lines, grid: grid, houses: houses.length, lands: lands, treeGrid: treeGrid, paths: paths, rails: rails, busStops: busStops, busGrid: {} };
+    if (busStops.length) orientBusStops(area);
+    return area;
+  }
+  // Snap each real bus stop to face its nearest road edge and keep it clear of the asphalt.
+  function orientBusStops(area) {
+    area.busGrid = {};
+    var kept = [];
+    area.busStops.forEach(function (bs) {
+      var best = null, bd = 28;
+      for (var ei = 0; ei < area.edges.length; ei++) {
+        var e = area.edges[ei], P = e.dpts || e.pts;
+        for (var i = 1; i < P.length; i++) {
+          var a = P[i - 1], b = P[i], dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy || 1e-6;
+          var f = Math.max(0, Math.min(1, ((bs.x - a.x) * dx + (bs.y - a.y) * dy) / l2));
+          var px = a.x + dx * f, py = a.y + dy * f, d = Math.hypot(bs.x - px, bs.y - py);
+          if (d < bd) { bd = d; best = { e: e, px: px, py: py, hd: headingOf(dx, dy) }; }
+        }
+      }
+      if (!best) return;
+      var rx = Math.cos(best.hd), ry = Math.sin(best.hd);
+      var side = (bs.x - best.px) * rx + (bs.y - best.py) * ry;
+      var sgn = side >= 0 ? 1 : -1;
+      var minOff = widthOf(best.e) / 2 + 2.2;
+      if (Math.abs(side) < minOff) {
+        bs.x = best.px + rx * sgn * minOff;
+        bs.y = best.py + ry * sgn * minOff;
+      }
+      // Shelter heading a: along the street so its open front faces the road (-x in local shelter space when sgn > 0).
+      bs.a = sgn >= 0 ? best.hd : best.hd + Math.PI;
+      // Named stops on main bus streets usually have shelters even when OSM omits the tag.
+      if (!bs.shelter && bs.name && best.e.rank >= 2 && (bs.id % 3 !== 0)) bs.shelter = true;
+      // Avoid duplicate stops stacked within 6 m on the same side.
+      if (kept.some(function (o) { return Math.hypot(o.x - bs.x, o.y - bs.y) < 6; })) return;
+      kept.push(bs);
+      var bk = Math.floor(bs.x / 60) + "," + Math.floor(bs.y / 60);
+      (area.busGrid[bk] = area.busGrid[bk] || []).push(bs);
+    });
+    area.busStops = kept;
   }
   function makeHouse(e, P) {
-    if (e.tags.building === "roof") return null;
+    if (e.tags.building === "roof" && e.tags.amenity !== "fuel") return null;
     var pts = e.geometry.map(function (g) { return P(g.lat, g.lon); });
     if (pts.length > 1 && pts[0].x === pts[pts.length - 1].x && pts[0].y === pts[pts.length - 1].y) pts.pop();
     if (pts.length < 3) return null;
     var cx = 0, cy = 0;
     pts.forEach(function (q) { cx += q.x; cy += q.y; });
     var lv = parseFloat(e.tags["building:levels"]);
-    return { id: e.id, pts: pts, cx: cx / pts.length, cy: cy / pts.length, h: lv > 0 ? Math.min(40, lv * 3 + 1.2) : null, btype: e.tags.building || "yes" };
+    var bt = e.tags.building || "yes";
+    if (e.tags.amenity === "place_of_worship") bt = "church";
+    else if (e.tags.amenity === "school" || e.tags.amenity === "kindergarten") bt = "school";
+    else if (e.tags.amenity === "fuel") bt = "fuel";
+    return { id: e.id, pts: pts, cx: cx / pts.length, cy: cy / pts.length, h: lv > 0 ? Math.min(40, lv * 3 + 1.2) : null, btype: bt, col: e.tags["building:colour"] || e.tags.colour || null };
   }
 
   // ---------- ways out of a vertex ----------
@@ -893,6 +951,27 @@
     }
     if (main.e.ow === 0 && len > 90 && RND() < (env === "stad" ? 0.45 : 0.7)) road.oncoming = [Math.round(len * (0.2 + RND() * 0.4))];
     if (env === "stad" && len > 130 && RND() < 0.12) road.ahead = [{ s: 40, v: 17, kind: "bike", ttl: len - 12 }];
+    // Real bus stops along the right side of this road: occasionally a city bus pulls out (testing the 50 km/h rule).
+    if (run.area.busStops && run.area.busStops.length && limit <= 50 && len > 80 && zeb === null) {
+      var foundBus = null;
+      for (var bw = 35; bw < len - 32 && !foundBus; bw += 6) {
+        var bq = pointAt(leg.line, cutS + bw), bq2 = pointAt(leg.line, cutS + bw + 4), bhd = headingOf(bq2.x - bq.x, bq2.y - bq.y);
+        var brx = Math.cos(bhd), bry = Math.sin(bhd);
+        var bgx = Math.floor(bq.x / 60), bgy = Math.floor(bq.y / 60);
+        for (var bi = -1; bi <= 1 && !foundBus; bi++) for (var bj = -1; bj <= 1 && !foundBus; bj++) {
+          var blist = (run.area.busGrid || {})[(bgx + bi) + "," + (bgy + bj)] || [];
+          for (var bk = 0; bk < blist.length; bk++) {
+            var bs = blist[bk], bdx = bs.x - bq.x, bdy = bs.y - bq.y;
+            var bside = bdx * brx + bdy * bry, balong = bdx * Math.sin(bhd) - bdy * Math.cos(bhd);
+            if (bside > 1.5 && bside < 11 && Math.abs(balong) < 5) { foundBus = { s: Math.round(bw), name: bs.name || "" }; break; }
+          }
+        }
+      }
+      if (foundBus && RND() < 0.35) {
+        road.bus = { s: foundBus.s, real: true, name: foundBus.name };
+        road.say.push([Math.max(1, foundBus.s - 65), "Buss vid hållplatsen" + (foundBus.name ? " " + foundBus.name : "") + " där framme. Blinkar den ut gäller väjningsplikt i 50 eller lägre."]);
+      }
+    }
     leg.hs.forEach(function (x) { x.e.seen++; });
     run.first = false; run.env = env; run.limit = limit; run.prevUsed = run.used; run.used = {};
 

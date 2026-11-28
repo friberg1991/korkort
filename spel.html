@@ -131,6 +131,7 @@ a { color: var(--accent); }
 .spawnCredit { font-size: 10px; color: var(--dim); margin-top: 6px; text-align: right; }
 #street { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(68px + env(safe-area-inset-bottom)); max-width: 60vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   padding: 4px 12px; border-radius: 10px; background: #1d4f9c; border: 2px solid #f2f4f6; color: #fff; font-size: 15px; font-weight: 700; pointer-events: none; z-index: 4; }
+#game.in3d #street { bottom: calc(10px + env(safe-area-inset-bottom)); font-size: 13px; padding: 3px 10px; opacity: 0.9; }
 /* Small map in the top right corner, turning with the car; a button switches to the satellite image. */
 #mini { position: absolute; right: 10px; top: calc(86px + env(safe-area-inset-top)); width: 150px; height: 150px; border-radius: 16px; overflow: hidden;
   border: 2px solid rgba(255,255,255,0.75); box-shadow: 0 4px 18px rgba(0,0,0,0.4); background: #709c54; z-index: 3; }

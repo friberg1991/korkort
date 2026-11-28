@@ -15,13 +15,32 @@
   // Looking around: the rig is the car's seat, the camera the driver's head turned by dragging the mouse.
   var rig, lookY = 0, lookP = 0, dragging = null, lookKey = 0, lookHeld = 0, NECK = 0.09, lastLook = { "-1": -99, "1": -99 };
   var mats = {}, geos = {};
-  // Hills: every material lifts its vertices by the ground's height under them, read from a height map
+  // Hills: every world material lifts its vertices by the ground's height under them, read from a height map
   // over the real area (hU.hOn 0 elsewhere), so the painted road, houses, trees and cars all follow the
-  // hills without being placed again. hBox: the map's corner (x, z), grid step and size.
+  // hills without being placed again. Cockpit materials set userData.noHill so the interior pitches rigidly
+  // with the car instead of shearing, and ground/grass set userData.terrainShade for real hill lighting.
   var hU = { hMap: { value: new T.DataTexture(new Float32Array(4), 2, 2, T.RedFormat, T.FloatType) }, hBox: { value: new T.Vector4(0, 0, 1, 2) }, hOn: { value: 0 } }, hFor = null, hgFor = null;
+  T.Material.prototype.customProgramCacheKey = function () {
+    return this.userData && this.userData.noHill ? "noHill" : this.userData && this.userData.terrainShade ? "terrain" : "hill";
+  };
   T.Material.prototype.onBeforeCompile = function (sh) {
+    if (this.userData && this.userData.noHill) return;
     sh.uniforms.hMap = hU.hMap; sh.uniforms.hBox = hU.hBox; sh.uniforms.hOn = hU.hOn;
-    sh.vertexShader = "uniform sampler2D hMap;\nuniform vec4 hBox;\nuniform float hOn;\n" + sh.vertexShader.replace("#include <project_vertex>", [
+    sh.vertexShader = "uniform sampler2D hMap;\nuniform vec4 hBox;\nuniform float hOn;\n" + sh.vertexShader;
+    if (this.userData && this.userData.terrainShade) {
+      sh.vertexShader = sh.vertexShader.replace("#include <defaultnormal_vertex>", [
+        "#include <defaultnormal_vertex>",
+        "if (hOn > 0.5) {",
+        "  vec4 hWn = modelMatrix * vec4( position, 1.0 );",
+        "  vec2 hgn = clamp((hWn.xz - hBox.xy) / hBox.z, vec2(0.0), vec2(hBox.w - 1.001));",
+        "  vec2 hcn = floor(hgn) + 0.5;",
+        "  float hn00 = texture2D(hMap, hcn / hBox.w).r, hn10 = texture2D(hMap, (hcn + vec2(1.0, 0.0)) / hBox.w).r;",
+        "  float hn01 = texture2D(hMap, (hcn + vec2(0.0, 1.0)) / hBox.w).r;",
+        "  vec3 tN = normalize(vec3(-(hn10 - hn00) * 1.4, hBox.z, -(hn01 - hn00) * 1.4));",
+        "  transformedNormal = normalize(mat3(viewMatrix) * tN);",
+        "}"].join("\n"));
+    }
+    sh.vertexShader = sh.vertexShader.replace("#include <project_vertex>", [
       "vec4 mvPosition = vec4( transformed, 1.0 );",
       "#ifdef USE_INSTANCING", "mvPosition = instanceMatrix * mvPosition;", "#endif",
       "vec4 hW = modelMatrix * mvPosition;",
@@ -69,21 +88,23 @@
     scene.fog = new T.Fog(sky, 55, 135);
     camera = new T.PerspectiveCamera(70, 1, 0.05, 500);
     camera.rotation.order = "YXZ";
-    rig = new T.Group(); scene.add(rig); rig.add(camera);
-    hemi = new T.HemisphereLight(0xeaf3ff, 0x6a8a50, 1.0); scene.add(hemi);
-    sun = new T.DirectionalLight(0xfff4e0, 0.85); sun.position.set(40, 80, 25); scene.add(sun);
+    rig = new T.Group(); rig.rotation.order = "YXZ"; scene.add(rig); rig.add(camera);
+    hemi = new T.HemisphereLight(0xdcebff, 0x5c7c46, 0.95); scene.add(hemi);
+    sun = new T.DirectionalLight(0xfff2d6, 0.95); sun.position.set(55, 72, 30); scene.add(sun);
     // Headlights: a spot from the front of the car, longer with full beam.
     beam = new T.SpotLight(0xfff2d6, 0, 70, 0.5, 0.55, 1.1); beam.position.set(0.36, -0.8, -3.5);
     beam.target.position.set(0.36, -1.2, -25); rig.add(beam); rig.add(beam.target);
     buildSkyline();
-    grass = mesh(new T.PlaneGeometry(3000, 3000, 200, 200), mat(0x709c54), 0, -0.45, 0);   // well below the road: the mirrors' depth is coarse
+    var grassMat = keep(new T.MeshLambertMaterial({ color: 0x709c54 })); grassMat.userData.terrainShade = true;
+    grass = mesh(new T.PlaneGeometry(3000, 3000, 200, 200), grassMat, 0, -0.45, 0);   // well below the road: the mirrors' depth is coarse
     grass.rotation.x = -Math.PI / 2; scene.add(grass);
     groundCv = document.createElement("canvas"); groundCv.width = groundCv.height = GROUND_PX;
     gctx = groundCv.getContext("2d");
     groundTex = new T.CanvasTexture(groundCv);
     groundTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
     if (T.SRGBColorSpace) groundTex.colorSpace = T.SRGBColorSpace;
-    ground = mesh(new T.PlaneGeometry(GROUND_M, GROUND_M, 95, 95), new T.MeshLambertMaterial({ map: groundTex }), 0, 0, 0);
+    var groundMat = keep(new T.MeshLambertMaterial({ map: groundTex })); groundMat.userData.terrainShade = true;
+    ground = mesh(new T.PlaneGeometry(GROUND_M, GROUND_M, 95, 95), groundMat, 0, 0, 0);
     ground.rotation.x = -Math.PI / 2; scene.add(ground);
     buildCockpit();
     buildOwnCar();
@@ -125,35 +146,68 @@
   }
 
   // The inside of the red car, built to a real car's proportions around the driver's eye at (0, 0, 0),
-  // forward is -z. The far edge of the bonnet sits about 11 degrees below eye level, and the top of the
-  // gauges and the dashboard stay below it, so nothing inside the car hides the road. The wheel sits in
-  // front of the dashboard, below the gauges, against the dashboard's lighter lower face.
-  var clusterCv, clusterTex, clusterKey = "", mirrors = [], stalk, ownCar;
-  function soft(c, e) { return new T.MeshLambertMaterial({ color: c, emissive: e || 0 }); }
+  // forward is -z. Interior materials carry noHill so the whole cabin stays rigid and pitches naturally
+  // with hills, braking and turns.
+  var clusterCv, clusterTex, clusterKey = "", infoCv, infoTex, infoKey = "", mirrors = [], stalk, wiperStalk, wipers = [], gearLights = {}, ownCar;
+  var carPitch = 0, carRoll = 0, prevV3 = 0, wiperPh = 0, leatherTex = null;
+  function inMat(m) { m.userData.noHill = true; m.userData.keep = true; return m; }
+  function soft(c, e) { return inMat(new T.MeshLambertMaterial({ color: c, emissive: e || 0 })); }
+  function gloss(c, spec, sh, e) { return inMat(new T.MeshPhongMaterial({ color: c, specular: spec || 0x444850, shininess: sh || 45, emissive: e || 0 })); }
+  function makeLeatherTex() {
+    if (leatherTex) return leatherTex;
+    var cv = document.createElement("canvas"); cv.width = cv.height = 128;
+    var x = cv.getContext("2d");
+    x.fillStyle = "#1c1f24"; x.fillRect(0, 0, 128, 128);
+    for (var i = 0; i < 900; i++) {
+      var v = 22 + ((i * 73) % 16);
+      x.fillStyle = "rgb(" + v + "," + (v + 2) + "," + (v + 4) + ")";
+      x.fillRect((i * 37) % 128, (i * 53) % 128, 2, 2);
+    }
+    leatherTex = new T.CanvasTexture(cv);
+    leatherTex.wrapS = leatherTex.wrapT = T.RepeatWrapping; leatherTex.repeat.set(6, 6);
+    if (T.SRGBColorSpace) leatherTex.colorSpace = T.SRGBColorSpace;
+    return leatherTex;
+  }
   function buildCockpit() {
     cockpit = new T.Group(); rig.add(cockpit);
-    var trim = soft(0x33373c), door = soft(0x41454b), metal = soft(0xa7adb4, 0x2a2c2e);
-    cockpit.add(mesh(box(1.8, 0.12, 2.0), mat(0xe03832), 0.35, -0.68, -2.25));   // bonnet
+    var trim = soft(0x2c3036), door = soft(0x3a3f46), metal = gloss(0xb4bbc3, 0x88909a, 85, 0x1d2024);
+    // Sculpted glossy red bonnet with subtle raised centre crease, side ribs and black wiper cowl.
+    var redPaint = gloss(0xdc322c, 0xffc8c0, 95, 0x160404);
+    cockpit.add(mesh(box(1.80, 0.10, 1.92), redPaint, 0.35, -0.60, -2.18));
+    var dome = mesh(box(0.92, 0.05, 1.78), redPaint, 0.35, -0.545, -2.16); dome.rotation.x = 0.025; cockpit.add(dome);
+    [-0.60, 0.60].forEach(function (dx) {
+      var rib = mesh(box(0.16, 0.04, 1.80), redPaint, 0.35 + dx, -0.548, -2.16); rib.rotation.x = 0.03; cockpit.add(rib);
+    });
+    cockpit.add(mesh(box(1.82, 0.06, 0.24), soft(0x181a1e), 0.35, -0.55, -1.22));   // cowl vent below windscreen
+    // Working windscreen wipers resting cleanly along the cowl; they sweep in rain and snow.
+    wipers = [-0.14, 0.52].map(function (px, idx) {
+      var piv = new T.Group(); piv.position.set(px, -0.50, -1.16); piv.rotation.x = 0.74;
+      var arm = mesh(box(0.018, 0.46, 0.015), soft(0x181c20), 0, 0.23, 0); piv.add(arm);
+      var blade = mesh(box(0.014, 0.58, 0.024), soft(0x101317), 0.01, 0.52, 0.01); blade.rotation.z = -0.06; piv.add(blade);
+      piv.rotation.z = -1.42;
+      cockpit.add(piv);
+      return { piv: piv, idx: idx };
+    });
     buildDash(metal);
     buildWheel(metal);
     buildBody(trim, door, metal);
-    buildCabin();
-    // Mirrors: rear-view below the top of the windscreen, one on each door. Their pictures come from cameras looking back.
+    buildCabin(metal);
+    // Mirrors: rear-view below the top of the windscreen, one on each door with sculpted red outer caps.
     mirrors = [
       makeMirror(0.38, 0.15, -0.7, 0.4, 0.11, 34, 0x16191c, 0.6),
-      makeMirror(-1.0, -0.06, -0.98, 0.22, 0.14, 40, 0x2a2e33, 0.5),
-      makeMirror(1.0, -0.07, -1.12, 0.22, 0.14, 40, 0x2a2e33, -0.5)
+      makeMirror(-1.0, -0.06, -0.98, 0.23, 0.145, 40, 0x1d2025, 0.5),
+      makeMirror(1.0, -0.07, -1.12, 0.23, 0.145, 40, 0x1d2025, -0.5)
     ];
     cockpit.add(mesh(box(0.02, 0.08, 0.02), trim, 0.38, 0.24, -0.68));
   }
-  // The dashboard: a rounded panel across the whole width (dark padded top against windscreen glare,
-  // a lighter lower face), the gauges in a framed housing in front of the driver, a centre stack with the
-  // screen, two vents, the hazard button and the climate knobs, round vents at both ends and a glovebox.
+  // The dashboard: soft-touch textured top with stitching seam, brushed aluminum trim, deep hooded gauges,
+  // live infotainment navigation screen, slatted air vents with chrome adjusters, hazard button and climate dials.
   function buildDash(metal) {
-    var top = soft(0x24272b, 0x0c0d0e), face = soft(0x7a756d, 0x1c1b19), dark = soft(0x15171a);
+    var lTex = makeLeatherTex();
+    var top = inMat(new T.MeshPhongMaterial({ color: 0x25292f, map: lTex, specular: 0x22262c, shininess: 18, emissive: 0x0a0b0d }));
+    var face = soft(0x63605b, 0x161513), dark = gloss(0x14171b, 0x353b42, 65);
+    var stitch = soft(0x9a8c78, 0x2a241c);
     var L = -0.64, R = 1.34, W = R - L, cx = 0.36;
-    // Side profile drawn as (-z, y), pushed out across the width: turned a quarter about y, the shape's x
-    // becomes -z and the push runs along +x.
     var pr = new T.Shape();
     pr.moveTo(1.25, -0.3); pr.lineTo(1.15, -0.27);
     pr.quadraticCurveTo(0.95, -0.235, 0.8, -0.24);
@@ -161,77 +215,125 @@
     pr.lineTo(0.74, -0.52); pr.lineTo(0.82, -0.72); pr.lineTo(1.25, -0.72); pr.closePath();
     var body = new T.Mesh(new T.ExtrudeGeometry(pr, { depth: W, bevelEnabled: false, curveSegments: 14 }), top);
     body.rotation.y = Math.PI / 2; body.position.x = L; cockpit.add(body);
-    cockpit.add(mesh(box(W - 0.02, 0.2, 0.02), face, (L + R) / 2, -0.42, -0.722));     // lighter lower face
-    cockpit.add(mesh(box(0.72, 0.014, 0.012), metal, 0.95, -0.335, -0.711));            // trim strip
-    cockpit.add(mesh(box(0.46, 0.12, 0.012), soft(0x6c675f, 0x181715), 0.95, -0.44, -0.708));   // glovebox
-    cockpit.add(mesh(box(0.1, 0.018, 0.02), metal, 0.95, -0.395, -0.7));
-    // Gauges: a rounded, bevelled frame on a housing that rises a little above the dashboard.
-    cockpit.add(mesh(box(0.44, 0.15, 0.14), top, 0, -0.255, -0.79));
-    var fr = new T.Shape(), hw = 0.205, hh = 0.074, r = 0.03;
+    cockpit.add(mesh(box(W - 0.04, 0.005, 0.006), stitch, (L + R) / 2, -0.246, -0.775));   // dashboard brow stitching
+    cockpit.add(mesh(box(W - 0.02, 0.2, 0.02), face, (L + R) / 2, -0.42, -0.722));         // lighter lower face
+    cockpit.add(mesh(box(0.74, 0.018, 0.014), metal, 0.95, -0.335, -0.711));               // brushed aluminum strip
+    cockpit.add(mesh(box(0.46, 0.12, 0.012), soft(0x55524d, 0x121110), 0.95, -0.44, -0.708));   // glovebox
+    cockpit.add(mesh(box(0.11, 0.016, 0.022), metal, 0.95, -0.395, -0.7));
+    // Gauges: sculpted binnacle hood with recessed digital/analog cluster.
+    cockpit.add(mesh(box(0.45, 0.155, 0.15), top, 0, -0.255, -0.79));
+    var fr = new T.Shape(), hw = 0.21, hh = 0.076, r = 0.032;
     fr.moveTo(-hw + r, -hh); fr.lineTo(hw - r, -hh); fr.quadraticCurveTo(hw, -hh, hw, -hh + r); fr.lineTo(hw, hh - r);
     fr.quadraticCurveTo(hw, hh, hw - r, hh); fr.lineTo(-hw + r, hh); fr.quadraticCurveTo(-hw, hh, -hw, hh - r);
     fr.lineTo(-hw, -hh + r); fr.quadraticCurveTo(-hw, -hh, -hw + r, -hh);
-    var hole = new T.Path(); hole.moveTo(-0.182, -0.064); hole.lineTo(0.182, -0.064); hole.lineTo(0.182, 0.064); hole.lineTo(-0.182, 0.064); hole.closePath();
+    var hole = new T.Path(); hole.moveTo(-0.186, -0.064); hole.lineTo(0.186, -0.064); hole.lineTo(0.186, 0.064); hole.lineTo(-0.186, 0.064); hole.closePath();
     fr.holes.push(hole);
-    var frame = new T.Mesh(new T.ExtrudeGeometry(fr, { depth: 0.035, bevelEnabled: true, bevelThickness: 0.01, bevelSize: 0.01, bevelSegments: 3, curveSegments: 8 }), top);
-    frame.position.set(0, -0.227, -0.715); frame.rotation.x = -0.25; cockpit.add(frame);
-    // The cluster itself: speed, limit and blinker arrows, drawn into a canvas.
-    clusterCv = document.createElement("canvas"); clusterCv.width = 512; clusterCv.height = 176;
+    var frame = new T.Mesh(new T.ExtrudeGeometry(fr, { depth: 0.038, bevelEnabled: true, bevelThickness: 0.01, bevelSize: 0.01, bevelSegments: 3, curveSegments: 10 }), top);
+    frame.position.set(0, -0.227, -0.715); frame.rotation.x = -0.24; cockpit.add(frame);
+    // Crisp high-res instrument cluster: speedometer, digital km/h, gear, speed limit, tachometer and blinkers.
+    clusterCv = document.createElement("canvas"); clusterCv.width = 640; clusterCv.height = 220;
     clusterTex = new T.CanvasTexture(clusterCv); if (T.SRGBColorSpace) clusterTex.colorSpace = T.SRGBColorSpace;
-    var cl = new T.Mesh(new T.PlaneGeometry(0.36, 0.124), new T.MeshBasicMaterial({ map: clusterTex }));
-    cl.position.set(0, -0.227, -0.7); cl.rotation.x = -0.25; cockpit.add(cl);
-    // Centre stack: screen with a map, then two vents with the hazard button between, then the knobs.
-    cockpit.add(mesh(box(0.36, 0.5, 0.1), top, cx, -0.48, -0.69));
-    var sy = -0.33, sz = -0.627;
-    var bez = mesh(box(0.29, 0.17, 0.02), dark, cx, sy, sz - 0.005); bez.rotation.x = -0.12; cockpit.add(bez);
-    var scr = new T.Mesh(new T.PlaneGeometry(0.27, 0.15), new T.MeshBasicMaterial({ color: 0x1b3a4f }));
-    scr.position.set(cx, sy, sz + 0.006); scr.rotation.x = -0.12; cockpit.add(scr);
-    [[0, 0, 0.24, 0.011, 0x6b8797], [0.05, 0.035, 0.011, 0.12, 0x6b8797], [-0.08, -0.035, 0.011, 0.08, 0x4f6878]].forEach(function (q) {
-      var m = new T.Mesh(new T.PlaneGeometry(q[2], q[3]), new T.MeshBasicMaterial({ color: q[4] }));
-      m.position.set(cx + q[0], sy + q[1], sz + 0.008 + q[1] * 0.12); m.rotation.x = -0.12; cockpit.add(m);
-    });
-    var arrow = new T.Mesh(new T.CircleGeometry(0.013, 3), new T.MeshBasicMaterial({ color: 0x0cd29d }));
-    arrow.position.set(cx + 0.05, sy, sz + 0.01); arrow.rotation.set(-0.12, 0, Math.PI / 2); cockpit.add(arrow);
+    var cl = new T.Mesh(new T.PlaneGeometry(0.37, 0.128), inMat(new T.MeshBasicMaterial({ map: clusterTex })));
+    cl.position.set(0, -0.227, -0.702); cl.rotation.x = -0.24; cockpit.add(cl);
+    // Centre stack: glossy piano-black bezel with live navigation/street info screen, vents, hazard button and climate knobs.
+    cockpit.add(mesh(box(0.37, 0.52, 0.1), top, cx, -0.48, -0.69));
+    cockpit.add(mesh(box(0.34, 0.48, 0.012), dark, cx, -0.47, -0.64));
+    var sy = -0.325, sz = -0.625;
+    var bez = mesh(box(0.31, 0.185, 0.022), dark, cx, sy, sz - 0.005); bez.rotation.x = -0.12; cockpit.add(bez);
+    var bezTrim = mesh(box(0.318, 0.193, 0.01), metal, cx, sy, sz - 0.012); bezTrim.rotation.x = -0.12; cockpit.add(bezTrim);
+    infoCv = document.createElement("canvas"); infoCv.width = 320; infoCv.height = 192;
+    infoTex = new T.CanvasTexture(infoCv); if (T.SRGBColorSpace) infoTex.colorSpace = T.SRGBColorSpace;
+    var scr = new T.Mesh(new T.PlaneGeometry(0.285, 0.165), inMat(new T.MeshBasicMaterial({ map: infoTex })));
+    scr.position.set(cx, sy, sz + 0.007); scr.rotation.x = -0.12; cockpit.add(scr);
     function vent(x, y, z, w, h) {
-      cockpit.add(mesh(box(w + 0.02, h + 0.02, 0.02), metal, x, y, z));
+      cockpit.add(mesh(box(w + 0.016, h + 0.016, 0.02), metal, x, y, z));
       cockpit.add(mesh(box(w, h, 0.022), dark, x, y, z + 0.002));
-      for (var k = 1; k < 4; k++) cockpit.add(mesh(box(w - 0.01, 0.006, 0.026), top, x, y - h / 2 + k * h / 4, z + 0.003));
+      for (var k = 1; k < 4; k++) cockpit.add(mesh(box(w - 0.01, 0.005, 0.026), soft(0x282c32), x, y - h / 2 + k * h / 4, z + 0.003));
+      cockpit.add(mesh(box(0.014, 0.018, 0.03), metal, x, y, z + 0.005));   // chrome direction tab
     }
-    vent(cx - 0.09, -0.46, -0.632, 0.13, 0.06); vent(cx + 0.09, -0.46, -0.632, 0.13, 0.06);
-    var haz = mesh(new T.CylinderGeometry(0.018, 0.018, 0.01, 3), soft(0xd23a30, 0x401010), cx, -0.46, -0.625);
+    vent(cx - 0.09, -0.46, -0.632, 0.13, 0.058); vent(cx + 0.09, -0.46, -0.632, 0.13, 0.058);
+    var haz = mesh(new T.CylinderGeometry(0.018, 0.018, 0.012, 3), soft(0xe23a30, 0x551210), cx, -0.46, -0.624);
     haz.rotation.x = Math.PI / 2; cockpit.add(haz);
     [-0.1, 0, 0.1].forEach(function (dx, i) {
-      var k = mesh(new T.CylinderGeometry(0.026, 0.028, 0.03, 16), i === 1 ? dark : metal, cx + dx, -0.57, -0.625);
+      var ring = mesh(new T.TorusGeometry(0.026, 0.004, 8, 20), metal, cx + dx, -0.57, -0.614); cockpit.add(ring);
+      var k = mesh(new T.CylinderGeometry(0.023, 0.025, 0.028, 18), i === 1 ? dark : soft(0x2a2e34), cx + dx, -0.57, -0.625);
       k.rotation.x = Math.PI / 2; cockpit.add(k);
     });
-    // Round vents at both ends of the dashboard.
+    // Round chrome-ringed vents at both ends of the dashboard.
     [L + 0.13, R - 0.13].forEach(function (x) {
-      cockpit.add(mesh(new T.TorusGeometry(0.045, 0.01, 8, 20), metal, x, -0.36, -0.708));
-      cockpit.add(mesh(new T.CircleGeometry(0.045, 20), dark, x, -0.36, -0.711));
-      cockpit.add(mesh(box(0.08, 0.006, 0.01), soft(0x2c2f33), x, -0.36, -0.706));
+      cockpit.add(mesh(new T.TorusGeometry(0.045, 0.008, 10, 24), metal, x, -0.36, -0.707));
+      cockpit.add(mesh(new T.CircleGeometry(0.044, 24), dark, x, -0.36, -0.711));
+      cockpit.add(mesh(box(0.076, 0.005, 0.01), soft(0x2c2f33), x, -0.36, -0.706));
+      cockpit.add(mesh(box(0.012, 0.012, 0.014), metal, x, -0.36, -0.704));
     });
   }
-  // Steering wheel in black leather with silver spokes, its top just below the gauges; the blinker stalk on its left.
+  // Realistic sculpted leather steering wheel: ergonomic 10-and-2 thumb bolsters, brushed satin-chrome
+  // 3-spoke design with split bottom spoke, multifunction thumb buttons, chrome-ringed airbag hub,
+  // plus both blinker stalk (left) and wiper stalk (right).
   function buildWheel(metal) {
-    var holder = new T.Group(); holder.position.set(0, -0.45, -0.48); holder.rotation.x = -0.45; cockpit.add(holder);
-    var leather = new T.MeshPhongMaterial({ color: 0x1a1c1f, specular: 0x4a4e55, shininess: 30 });
-    var column = mesh(new T.CylinderGeometry(0.045, 0.06, 0.3, 14), soft(0x1b1e22), 0, 0, -0.17); column.rotation.x = Math.PI / 2; holder.add(column);
-    stalk = new T.Group(); stalk.position.set(-0.06, 0, -0.09); holder.add(stalk);
-    stalk.add(mesh(box(0.17, 0.016, 0.016), soft(0x2c3136), -0.085, 0, 0));
+    var holder = new T.Group(); holder.position.set(0, -0.445, -0.475); holder.rotation.x = -0.43; cockpit.add(holder);
+    var lTex = makeLeatherTex();
+    var leather = inMat(new T.MeshPhongMaterial({ color: 0x2b3038, map: lTex, specular: 0x5c6472, shininess: 38, emissive: 0x0d1014 }));
+    var grip = inMat(new T.MeshPhongMaterial({ color: 0x21252c, map: lTex, specular: 0x454c57, shininess: 26, emissive: 0x080a0d }));
+    var piano = gloss(0x161a20, 0x7a8492, 115, 0x050608);
+    var hubMat = inMat(new T.MeshPhongMaterial({ color: 0x313741, map: lTex, specular: 0x4c5462, shininess: 24, emissive: 0x0f1217 }));
+    var ledW = inMat(new T.MeshBasicMaterial({ color: 0xdbe8f5 }));
+    var ledG = inMat(new T.MeshBasicMaterial({ color: 0x3ee07a }));
+    var column = mesh(new T.CylinderGeometry(0.052, 0.068, 0.30, 18), soft(0x191c20), 0, -0.008, -0.17); column.rotation.x = Math.PI / 2; holder.add(column);
+    // Left stalk: indicators + high beam.
+    stalk = new T.Group(); stalk.position.set(-0.058, 0.012, -0.095); holder.add(stalk);
+    stalk.add(mesh(box(0.16, 0.015, 0.016), soft(0x252a30), -0.08, 0, 0));
+    var tipL = mesh(new T.CylinderGeometry(0.011, 0.011, 0.042, 12), soft(0x1b1f24), -0.165, 0, 0); tipL.rotation.z = Math.PI / 2; stalk.add(tipL);
+    var ringL = mesh(new T.CylinderGeometry(0.0115, 0.0115, 0.005, 12), metal, -0.145, 0, 0); ringL.rotation.z = Math.PI / 2; stalk.add(ringL);
+    // Right stalk: windscreen wipers.
+    wiperStalk = new T.Group(); wiperStalk.position.set(0.058, 0.012, -0.095); holder.add(wiperStalk);
+    wiperStalk.add(mesh(box(0.16, 0.015, 0.016), soft(0x252a30), 0.08, 0, 0));
+    var tipR = mesh(new T.CylinderGeometry(0.011, 0.011, 0.042, 12), soft(0x1b1f24), 0.165, 0, 0); tipR.rotation.z = Math.PI / 2; wiperStalk.add(tipR);
+    var ringR = mesh(new T.CylinderGeometry(0.0115, 0.0115, 0.005, 12), metal, 0.145, 0, 0); ringR.rotation.z = Math.PI / 2; wiperStalk.add(ringR);
+    // Wheel assembly.
     wheel = new T.Group(); holder.add(wheel);
-    wheel.add(new T.Mesh(new T.TorusGeometry(0.185, 0.028, 14, 48), leather));
-    [0, Math.PI / 2, -Math.PI / 2].forEach(function (a) {
-      var sp = mesh(box(0.05, 0.15, 0.022), leather, Math.sin(a) * 0.1, -Math.cos(a) * 0.1, 0); sp.rotation.z = a; wheel.add(sp);
-      var inl = mesh(box(0.012, 0.13, 0.024), metal, Math.sin(a) * 0.1, -Math.cos(a) * 0.1, 0.002); inl.rotation.z = a; wheel.add(inl);
+    var R = 0.188;
+    wheel.add(new T.Mesh(new T.TorusGeometry(R, 0.023, 18, 64), leather));                          // main leather rim
+    var stitchRing = new T.Mesh(new T.TorusGeometry(R - 0.019, 0.0022, 6, 48), soft(0x7c7060, 0x1a1612));
+    stitchRing.position.z = 0.005; wheel.add(stitchRing);                                           // inner contrast stitching
+    // Subtle top-center leather band (helps driver feel straight-ahead position instantly).
+    var topBand = new T.Mesh(new T.TorusGeometry(R, 0.0242, 12, 10, 0.14), gloss(0xc83e32, 0xffaaaa, 40));
+    topBand.rotation.z = Math.PI / 2 - 0.07; wheel.add(topBand);
+    // Ergonomic 10-and-2 thumb bolsters along the sides of the rim.
+    [-1, 1].forEach(function (sd) {
+      var b = mesh(new T.CapsuleGeometry(0.016, 0.042, 6, 12), grip, sd * (R - 0.012), 0.056, 0.006);
+      b.rotation.z = -sd * 0.32; b.scale.set(0.85, 1, 0.9); wheel.add(b);
+      var b2 = mesh(new T.CapsuleGeometry(0.015, 0.036, 6, 12), grip, sd * (R - 0.011), -0.042, 0.005);
+      b2.rotation.z = sd * 0.22; b2.scale.set(0.85, 1, 0.9); wheel.add(b2);
     });
-    var hub = mesh(new T.CylinderGeometry(0.075, 0.08, 0.06, 20), leather); hub.rotation.x = Math.PI / 2; wheel.add(hub);
-    var logo = mesh(new T.CylinderGeometry(0.02, 0.02, 0.012, 14), metal, 0, 0, 0.035); logo.rotation.x = Math.PI / 2; wheel.add(logo);
-    wheel.add(mesh(box(0.05, 0.03, 0.06), soft(0xd8b27a, 0x2a2010), 0, 0.185, 0));   // stitching mark at the top
+    // Left and right horizontal spokes with sculpted piano-black multifunction button pods & brushed chrome lower trim.
+    [-1, 1].forEach(function (sd) {
+      var sp = mesh(box(0.115, 0.048, 0.024), leather, sd * 0.105, -0.004, -0.002); sp.rotation.z = sd * 0.06; wheel.add(sp);
+      var trimBar = mesh(box(0.112, 0.009, 0.027), metal, sd * 0.108, -0.024, 0.001); trimBar.rotation.z = sd * 0.06; wheel.add(trimBar);
+      var pod = mesh(box(0.058, 0.038, 0.014), piano, sd * 0.114, 0.003, 0.011); pod.rotation.z = sd * 0.06; wheel.add(pod);
+      // Crisp tiny backlit button markings on left (cruise) and right (menu/audio) pods.
+      [-0.016, 0, 0.016].forEach(function (bx, bi) {
+        wheel.add(mesh(box(0.007, 0.005, 0.004), bi === 1 && sd < 0 ? ledG : ledW, sd * 0.114 + bx, 0.010 + bx * sd * 0.06, 0.019));
+        wheel.add(mesh(box(0.007, 0.005, 0.004), ledW, sd * 0.114 + bx, -0.005 + bx * sd * 0.06, 0.019));
+      });
+    });
+    // Sporty split bottom spoke with brushed aluminum V-frame.
+    [-1, 1].forEach(function (sd) {
+      var leg = mesh(box(0.022, 0.125, 0.024), leather, sd * 0.022, -0.108, -0.002); leg.rotation.z = sd * 0.10; wheel.add(leg);
+      var inlay = mesh(box(0.008, 0.112, 0.027), metal, sd * 0.028, -0.106, 0.001); inlay.rotation.z = sd * 0.10; wheel.add(inlay);
+    });
+    wheel.add(mesh(box(0.06, 0.016, 0.026), metal, 0, -0.165, 0.001));
+    // Sculpted center airbag pad with chrome bezel ring and minimalist metallic emblem.
+    var hub = mesh(new T.CylinderGeometry(0.068, 0.076, 0.048, 28), hubMat, 0, -0.004, 0.004); hub.rotation.x = Math.PI / 2; hub.scale.set(1.06, 1, 0.92); wheel.add(hub);
+    var hubCap = mesh(new T.SphereGeometry(0.066, 22, 14), hubMat, 0, -0.004, 0.014); hubCap.scale.set(1.04, 0.9, 0.34); wheel.add(hubCap);
+    var chromeRing = mesh(new T.TorusGeometry(0.032, 0.0036, 10, 28), metal, 0, -0.004, 0.036); wheel.add(chromeRing);
+    var emblemBar = mesh(box(0.052, 0.008, 0.006), metal, 0, -0.004, 0.037); emblemBar.rotation.z = 0.25; wheel.add(emblemBar);
+    var emblemDot = mesh(new T.CylinderGeometry(0.008, 0.008, 0.006, 16), gloss(0x1f4f9c, 0x88b8ff, 90), 0, -0.004, 0.038); emblemDot.rotation.x = Math.PI / 2; wheel.add(emblemDot);
   }
-  // The car's body around the cabin: front and rear doors on both sides, the pillars (the rear ones wide,
-  // like a real car's blind spot), roof lining, rear window and floor, so turning the head shows a whole car.
+  // The car's body around the cabin: front and rear doors on both sides, pillars, sun visors, tinted
+  // windscreen top band, roof lining, rear window and floor.
   function buildBody(trim, door, metal) {
-    var liner = soft(0xb9b3a7, 0x67635b);
+    var liner = soft(0xb9b3a7, 0x55524b);
     [-0.66, 1.36].forEach(function (x) {
       var s = x < 0 ? 1 : -1;   // towards the inside
       cockpit.add(mesh(box(0.08, 0.5, 1.3), door, x, -0.55, -0.35));
@@ -242,12 +344,14 @@
       cockpit.add(mesh(box(0.03, 0.04, 0.14), metal, x + s * 0.05, -0.4, 0.62));
       var spk = mesh(new T.CircleGeometry(0.07, 14), soft(0x1a1d21), x + s * 0.045, -0.66, -0.75);
       spk.rotation.y = s * Math.PI / 2; cockpit.add(spk);
-      var a = mesh(box(0.08, 0.79, 0.1), trim, x + s * 0.04, 0.02, -0.885); a.rotation.x = 0.74; cockpit.add(a);   // windscreen pillar
-      cockpit.add(mesh(box(0.1, 1.11, 0.14), trim, x + s * 0.03, -0.245, 0.42));                                  // middle pillar
-      var c = mesh(box(0.1, 0.67, 0.25), trim, x + s * 0.03, 0.01, 1.1); c.rotation.x = -0.464; cockpit.add(c);   // rear pillar
-      cockpit.add(mesh(box(0.08, 0.07, 1.62), trim, x + s * 0.04, 0.31, 0.19));                                   // roof rail
+      var a = mesh(box(0.075, 0.79, 0.095), trim, x + s * 0.04, 0.02, -0.885); a.rotation.x = 0.74; cockpit.add(a);   // windscreen pillar
+      cockpit.add(mesh(box(0.1, 1.11, 0.14), trim, x + s * 0.03, -0.245, 0.42));                                     // middle pillar
+      var c = mesh(box(0.11, 0.78, 0.28), trim, x + s * 0.03, 0.00, 1.12); c.rotation.x = -0.464; cockpit.add(c);      // rear pillar
+      cockpit.add(mesh(box(0.08, 0.07, 1.62), trim, x + s * 0.04, 0.31, 0.19));                                      // roof rail
     });
     cockpit.add(mesh(box(2.0, 0.06, 0.08), trim, 0.35, 0.31, -0.62));      // top of the windscreen
+    var tint = inMat(new T.MeshBasicMaterial({ color: 0x0f1a24, transparent: true, opacity: 0.28, depthWrite: false }));
+    var band = new T.Mesh(new T.PlaneGeometry(1.92, 0.11), tint); band.position.set(0.35, 0.255, -0.655); band.rotation.x = 0.74; cockpit.add(band);
     cockpit.add(mesh(box(2.0, 0.06, 0.08), trim, 0.35, 0.31, 0.98));       // top of the rear window
     cockpit.add(mesh(box(2.0, 0.04, 1.62), liner, 0.35, 0.35, 0.19));      // roof lining
     cockpit.add(mesh(box(0.42, 0.03, 0.2), liner, -0.15, 0.3, -0.5));      // sun visors
@@ -255,25 +359,37 @@
     cockpit.add(mesh(box(1.9, 0.03, 0.45), soft(0x1d2023), 0.35, -0.21, 1.42));   // shelf under the rear window
     cockpit.add(mesh(box(2.0, 0.04, 2.6), soft(0x16181b), 0.35, -1.02, 0.25));    // floor
   }
-  // Console, gear lever, armrest, front and rear seats and the instructor.
-  function buildCabin() {
-    var seat = mat(0x2b2f36), seatSide = mat(0x3a3f47), con = soft(0x24272b);
-    cockpit.add(mesh(box(0.3, 0.3, 0.8), con, 0.36, -0.78, -0.3));                    // centre console
-    cockpit.add(mesh(box(0.22, 0.02, 0.5), soft(0x15181b), 0.36, -0.625, -0.25));
-    var lever = mesh(cyl(0.012, 0.015, 0.18, 6), soft(0x8c9198), 0.36, -0.53, -0.32); lever.rotation.x = 0.2; cockpit.add(lever);
-    cockpit.add(mesh(new T.SphereGeometry(0.04, 12, 10), soft(0x1b1e22), 0.36, -0.44, -0.34));
-    cockpit.add(mesh(box(0.28, 0.1, 0.4), soft(0x2b2f36), 0.36, -0.58, 0.2));           // armrest
+  // Console, detailed gear lever with PRND lights, armrest, front and rear seats and the instructor.
+  function buildCabin(metal) {
+    var seat = soft(0x282c33), seatSide = soft(0x363b43), con = soft(0x202328);
+    cockpit.add(mesh(box(0.31, 0.3, 0.84), con, 0.36, -0.78, -0.28));                       // centre console
+    cockpit.add(mesh(box(0.24, 0.018, 0.52), gloss(0x14171b, 0x454c56, 80), 0.36, -0.625, -0.25));
+    cockpit.add(mesh(new T.CylinderGeometry(0.032, 0.056, 0.09, 14), soft(0x191b1f), 0.36, -0.58, -0.32));   // leather boot
+    cockpit.add(mesh(new T.TorusGeometry(0.056, 0.005, 8, 20), metal, 0.36, -0.615, -0.32));
+    var lever = mesh(cyl(0.012, 0.015, 0.16, 8), metal, 0.36, -0.52, -0.32); lever.rotation.x = 0.18; cockpit.add(lever);
+    var knob = mesh(new T.CapsuleGeometry(0.028, 0.036, 6, 14), gloss(0x1b1e23, 0x555c66, 60), 0.36, -0.435, -0.34); knob.rotation.x = 0.2; cockpit.add(knob);
+    cockpit.add(mesh(new T.CylinderGeometry(0.022, 0.022, 0.008, 14), metal, 0.36, -0.408, -0.348));
+    // Illuminated PRND indicator dots beside the gear lever.
+    gearLights = {};
+    ["P", "R", "N", "D"].forEach(function (gKey, gi) {
+      var gm = inMat(new T.MeshBasicMaterial({ color: gKey === "D" ? 0x0cd29d : 0x353b42 }));
+      cockpit.add(mesh(box(0.014, 0.004, 0.014), gm, 0.28, -0.613, -0.39 + gi * 0.038));
+      gearLights[gKey] = gm;
+    });
+    cockpit.add(mesh(box(0.28, 0.1, 0.4), soft(0x282c33), 0.36, -0.58, 0.2));               // armrest
     // Rear bench: cushion, back and three head rests.
     var rc = mesh(new T.CapsuleGeometry(0.1, 1.05, 4, 10), seat, 0.35, -0.84, 0.92); rc.rotation.z = Math.PI / 2; rc.scale.set(1.3, 1, 2.6); cockpit.add(rc);
     var rb = mesh(box(1.25, 0.62, 0.14), seat, 0.35, -0.47, 1.22); rb.rotation.x = 0.18; cockpit.add(rb);
     [-0.12, 0.35, 0.82].forEach(function (x) {
-      var hr = mesh(new T.CapsuleGeometry(0.06, 0.12, 4, 10), seatSide, x, -0.07, 1.29); hr.rotation.z = Math.PI / 2; hr.scale.z = 0.7; cockpit.add(hr);
+      var hr = mesh(new T.CapsuleGeometry(0.06, 0.12, 4, 10), seatSide, x, -0.09, 1.29); hr.rotation.z = Math.PI / 2; hr.scale.z = 0.7; cockpit.add(hr);
+      [-0.045, 0.045].forEach(function (rx) { cockpit.add(mesh(cyl(0.007, 0.007, 0.12, 6), metal, x + rx, -0.16, 1.28)); });
     });
     // Seats: the driver's back behind the camera, the passenger's with the instructor in it.
     [0, 0.72].forEach(function (x) {
       var cush = mesh(new T.CapsuleGeometry(0.1, 0.32, 4, 10), seat, x, -0.86, 0.05); cockpit.add(cush); cush.rotation.z = Math.PI / 2; cush.scale.set(1.3, 1, 2.5);
       var back = mesh(new T.CapsuleGeometry(0.12, 0.5, 4, 10), seat, x, -0.45, 0.38); back.rotation.x = 0.18; back.scale.set(2.0, 1, 0.6); cockpit.add(back);
-      var rest = mesh(new T.CapsuleGeometry(0.07, 0.12, 4, 10), seatSide, x, 0.02, 0.45); rest.rotation.z = Math.PI / 2; rest.scale.z = 0.7; cockpit.add(rest);
+      var rest = mesh(new T.CapsuleGeometry(0.07, 0.12, 4, 10), seatSide, x, 0.0, 0.45); rest.rotation.z = Math.PI / 2; rest.scale.z = 0.7; cockpit.add(rest);
+      [-0.05, 0.05].forEach(function (rx) { cockpit.add(mesh(cyl(0.008, 0.008, 0.16, 6), metal, x + rx, -0.09, 0.44)); });
     });
     // The instructor: rounded shapes, leaning into the seat, head turned a little towards the driver.
     var shirt = soft(0x2d5d8a), skin = soft(0xe0b08a), trousers = soft(0x30343c);
@@ -283,8 +399,8 @@
     var head = new T.Group(); head.position.set(0, -0.08, 0.1); head.rotation.y = 0.4; t.add(head);
     head.add(mesh(new T.SphereGeometry(0.095, 18, 14), skin, 0, 0, 0));
     var hair = mesh(new T.SphereGeometry(0.1, 18, 14), soft(0x5a3d26), 0, 0.025, 0.025); hair.scale.y = 0.95; head.add(hair);
-    [-0.033, 0.033].forEach(function (x) { head.add(mesh(new T.SphereGeometry(0.011, 8, 6), mat(0x222222), x, 0.005, -0.088)); });   // eyes
-    head.add(mesh(new T.SphereGeometry(0.016, 8, 6), skin, 0, -0.025, -0.095));                                                   // nose
+    [-0.033, 0.033].forEach(function (x) { head.add(mesh(new T.SphereGeometry(0.011, 8, 6), soft(0x222222), x, 0.005, -0.088)); });   // eyes
+    head.add(mesh(new T.SphereGeometry(0.016, 8, 6), skin, 0, -0.025, -0.095));                                                      // nose
     [-1, 1].forEach(function (sd) {
       var up = mesh(new T.CapsuleGeometry(0.045, 0.22, 4, 10), shirt, sd * 0.2, -0.47, 0.13); up.rotation.z = sd * 0.08; t.add(up);
       var fore = mesh(new T.CapsuleGeometry(0.04, 0.2, 4, 10), shirt, sd * 0.15, -0.66, 0.0); fore.rotation.x = Math.PI / 2 - 0.25; t.add(fore);
@@ -292,7 +408,7 @@
       var thigh = mesh(new T.CapsuleGeometry(0.07, 0.3, 4, 10), trousers, sd * 0.09, -0.76, -0.08); thigh.rotation.x = Math.PI / 2; t.add(thigh);
       t.add(mesh(new T.CapsuleGeometry(0.06, 0.3, 4, 10), trousers, sd * 0.09, -0.95, -0.3));                 // shin
     });
-    var clip = mesh(box(0.16, 0.012, 0.22), mat(0xf2f2f2), 0, -0.68, -0.18); clip.rotation.x = -0.5; t.add(clip);   // clipboard
+    var clip = mesh(box(0.16, 0.012, 0.22), soft(0xf2f2f2), 0, -0.68, -0.18); clip.rotation.x = -0.5; t.add(clip);   // clipboard
   }
   function buildOwnCar() {
     ownCar = new T.Group();
@@ -310,8 +426,11 @@
     if (T.SRGBColorSpace) rt.texture.colorSpace = T.SRGBColorSpace;
     rt.texture.wrapS = T.RepeatWrapping; rt.texture.repeat.x = -1; rt.texture.offset.x = 1;   // a mirror shows things the other way round
     var g = new T.Group(); g.position.set(x, y, z); g.rotation.y = yaw * 0.4;
-    g.add(mesh(box(w + 0.03, h + 0.03, 0.03), mat(frame), 0, 0, -0.02));
-    var face = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ map: rt.texture }));
+    g.add(mesh(box(w + 0.028, h + 0.028, 0.028), soft(frame), 0, 0, -0.02));
+    if (x < 0 || x > 0.6) {
+      g.add(mesh(box(w + 0.032, h + 0.032, 0.055), gloss(0xdc322c, 0xffb8b0, 85), 0, 0, -0.055));   // red mirror housing cap
+    }
+    var face = new T.Mesh(new T.PlaneGeometry(w, h), inMat(new T.MeshBasicMaterial({ map: rt.texture })));
     face.position.z = 0.001; g.add(face);
     cockpit.add(g);
     var cam = new T.PerspectiveCamera(fov, w / h, 0.3, 200); cam.rotation.order = "YXZ";
@@ -325,8 +444,8 @@
     mirrors.forEach(function (m) {
       var off = m.side === 0 ? 0 : m.side * 1.08, fwd = m.side === 0 ? -0.9 : 0.5;
       m.cam.position.set(p.x + rx * off + fx * fwd, (m.side === 0 ? 1.32 : 1.05) + (hgFor ? window.SPEL.api.hAt(p.x, p.y) : 0), p.y + ry * off + fy * fwd);
-      // Door mirrors look back and a little outwards; the rear-view one straight back, slightly down.
-      m.cam.rotation.set(m.side === 0 ? -0.06 : -0.05, Math.PI - a + m.side * 0.2, 0);
+      // Door mirrors look back and a little outwards; pitch adjusts slightly with hills behind us.
+      m.cam.rotation.set((m.side === 0 ? -0.06 : -0.05) - carPitch * 0.75, Math.PI - a + m.side * 0.2, 0);
       ownCar.visible = m.side !== 0;
       renderer.setRenderTarget(m.rt); renderer.render(scene, m.cam);
     });
@@ -334,38 +453,115 @@
     cockpit.visible = true; ownCar.visible = false;
   }
   var gearR = false;
-  function drawCluster(kmh, limit, blink, on, high) {
-    var key = kmh + "|" + limit + "|" + blink + "|" + on + "|" + high + "|" + gearR;
+  function drawCluster(kmh, limit, blink, on, high, tripKm, rpmFrac) {
+    var rpmStep = Math.round((rpmFrac || 0) * 20);
+    var tripTxt = (tripKm || 0).toFixed(1).replace(".", ",");
+    var key = kmh + "|" + limit + "|" + blink + "|" + on + "|" + high + "|" + gearR + "|" + tripTxt + "|" + rpmStep;
     if (key === clusterKey) return;
     clusterKey = key;
-    var x = clusterCv.getContext("2d"), W = 512, H = 176;
-    x.fillStyle = "#07090c"; x.fillRect(0, 0, W, H);
-    // Speed dial on the left, 0 to 160.
-    var cx = 120, cy = 104, R = 78;
-    x.lineWidth = 6; x.strokeStyle = "#2b3238"; x.beginPath(); x.arc(cx, cy, R, Math.PI * 0.8, Math.PI * 2.2); x.stroke();
-    x.strokeStyle = kmh > limit + 5 ? "#ff5a4f" : kmh > limit ? "#ffc96b" : "#0cd29d"; x.beginPath(); x.arc(cx, cy, R, Math.PI * 0.8, Math.PI * (0.8 + 1.4 * Math.min(kmh, 160) / 160)); x.stroke();
-    x.fillStyle = "#8a9299"; x.font = "600 15px system-ui, sans-serif"; x.textAlign = "center"; x.textBaseline = "middle";
-    for (var v = 0; v <= 160; v += 40) { var aa = Math.PI * (0.8 + 1.4 * v / 160); x.fillText(String(v), cx + Math.cos(aa) * (R - 22), cy + Math.sin(aa) * (R - 22)); }
-    var na = Math.PI * (0.8 + 1.4 * Math.min(kmh, 160) / 160);
-    x.strokeStyle = "#ff5a3c"; x.lineWidth = 4; x.beginPath(); x.moveTo(cx, cy); x.lineTo(cx + Math.cos(na) * (R - 8), cy + Math.sin(na) * (R - 8)); x.stroke();
-    // Speed in figures in the middle; red when over the limit.
-    x.fillStyle = kmh > limit + 5 ? "#ff5a4f" : kmh > limit ? "#ffc96b" : "#f2f4f5"; x.font = "800 64px system-ui, sans-serif"; x.fillText(String(Math.abs(kmh)), 300, 92);
-    if (gearR) { x.fillStyle = "#ffc040"; x.font = "800 26px system-ui, sans-serif"; x.fillText("R", 214, 126); }
-    x.fillStyle = "#8a9299"; x.font = "600 17px system-ui, sans-serif"; x.fillText("km/h", 300, 136);
-    // The speed limit, as the car's sign reading shows it.
-    x.fillStyle = "#fff"; x.beginPath(); x.arc(440, 92, 40, 0, 7); x.fill();
-    x.fillStyle = "#e03832"; x.beginPath(); x.arc(440, 92, 38, 0, 7); x.fill();
-    x.fillStyle = "#f8c628"; x.beginPath(); x.arc(440, 92, 28, 0, 7); x.fill();
-    x.fillStyle = "#111"; x.font = "800 " + (limit >= 100 ? 24 : 30) + "px system-ui, sans-serif"; x.fillText(String(limit), 440, 94);
-    // Full beam lamp, blue.
-    if (high) { x.fillStyle = "#3f8cff"; x.font = "800 22px system-ui, sans-serif"; x.fillText("≡D", 300, 26); }
-    // Blinker arrows.
+    var x = clusterCv.getContext("2d"), W = 640, H = 220;
+    var bg = x.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, "#0b0f16"); bg.addColorStop(1, "#05070a");
+    x.fillStyle = bg; x.fillRect(0, 0, W, H);
+    // Left dial: Speedometer (0–160) with tick marks, coloured progress arc and glowing red needle.
+    var cx = 122, cy = 124, R = 82;
+    x.lineWidth = 7; x.strokeStyle = "#1e252e"; x.beginPath(); x.arc(cx, cy, R, Math.PI * 0.78, Math.PI * 2.22); x.stroke();
+    var spFrac = Math.min(kmh, 160) / 160;
+    x.strokeStyle = kmh > limit + 5 ? "#ff5247" : kmh > limit ? "#ffc96b" : "#0cd29d";
+    x.beginPath(); x.arc(cx, cy, R, Math.PI * 0.78, Math.PI * (0.78 + 1.44 * spFrac)); x.stroke();
+    x.textAlign = "center"; x.textBaseline = "middle";
+    for (var v = 0; v <= 160; v += 10) {
+      var aa = Math.PI * (0.78 + 1.44 * v / 160), maj = v % 20 === 0;
+      x.strokeStyle = maj ? "#9ba5b0" : "#404a56"; x.lineWidth = maj ? 2.2 : 1.2;
+      x.beginPath(); x.moveTo(cx + Math.cos(aa) * (R - (maj ? 14 : 9)), cy + Math.sin(aa) * (R - (maj ? 14 : 9)));
+      x.lineTo(cx + Math.cos(aa) * (R - 3), cy + Math.sin(aa) * (R - 3)); x.stroke();
+      if (v % 40 === 0) {
+        x.fillStyle = "#b8c0c8"; x.font = "600 15px system-ui, sans-serif";
+        x.fillText(String(v), cx + Math.cos(aa) * (R - 27), cy + Math.sin(aa) * (R - 27));
+      }
+    }
+    var na = Math.PI * (0.78 + 1.44 * spFrac);
+    x.strokeStyle = "#ff4e36"; x.lineWidth = 4; x.lineCap = "round";
+    x.beginPath(); x.moveTo(cx - Math.cos(na) * 14, cy - Math.sin(na) * 14); x.lineTo(cx + Math.cos(na) * (R - 10), cy + Math.sin(na) * (R - 10)); x.stroke();
+    x.fillStyle = "#c8ced6"; x.beginPath(); x.arc(cx, cy, 8, 0, 7); x.fill();
+    x.fillStyle = "#181c22"; x.beginPath(); x.arc(cx, cy, 4, 0, 7); x.fill();
+    // Right dial: Tachometer (0–6 x1000 rpm) with live speed-limit road sign inside.
+    var rx = 518, ry = 124;
+    x.lineCap = "butt"; x.lineWidth = 7; x.strokeStyle = "#1e252e"; x.beginPath(); x.arc(rx, ry, R, Math.PI * 0.78, Math.PI * 2.22); x.stroke();
+    x.strokeStyle = "#e03832"; x.beginPath(); x.arc(rx, ry, R, Math.PI * 1.98, Math.PI * 2.22); x.stroke();
+    var rf = Math.max(0.12, Math.min(0.95, rpmFrac || 0.14));
+    x.strokeStyle = rf > 0.8 ? "#ff5247" : "#4ca0ff"; x.beginPath(); x.arc(rx, ry, R, Math.PI * 0.78, Math.PI * (0.78 + 1.44 * rf)); x.stroke();
+    for (var rv = 0; rv <= 6; rv++) {
+      var ra = Math.PI * (0.78 + 1.44 * rv / 6);
+      x.strokeStyle = rv >= 5 ? "#e05048" : "#9ba5b0"; x.lineWidth = 2.2;
+      x.beginPath(); x.moveTo(rx + Math.cos(ra) * (R - 13), ry + Math.sin(ra) * (R - 13));
+      x.lineTo(rx + Math.cos(ra) * (R - 3), ry + Math.sin(ra) * (R - 3)); x.stroke();
+      x.fillStyle = rv >= 5 ? "#f06a62" : "#b8c0c8"; x.font = "600 15px system-ui, sans-serif";
+      x.fillText(String(rv), rx + Math.cos(ra) * (R - 26), ry + Math.sin(ra) * (R - 26));
+    }
+    // Speed-limit road sign cleanly centred in the right dial.
+    x.fillStyle = "#fff"; x.beginPath(); x.arc(rx, ry + 2, 34, 0, 7); x.fill();
+    x.fillStyle = "#e03832"; x.beginPath(); x.arc(rx, ry + 2, 32, 0, 7); x.fill();
+    x.fillStyle = "#f8c628"; x.beginPath(); x.arc(rx, ry + 2, 23, 0, 7); x.fill();
+    x.fillStyle = "#111"; x.font = "800 " + (limit >= 100 ? 20 : 25) + "px system-ui, sans-serif"; x.fillText(String(limit), rx, ry + 4);
+    // Centre digital display: speed, gear, trip distance, high-beam lamp and blinker arrows.
+    x.fillStyle = kmh > limit + 5 ? "#ff5a4f" : kmh > limit ? "#ffc96b" : "#f4f6f8";
+    x.font = "800 72px system-ui, sans-serif"; x.fillText(String(Math.abs(kmh)), 320, 114);
+    x.fillStyle = "#8a94a0"; x.font = "600 18px system-ui, sans-serif"; x.fillText("km/h", 320, 158);
+    // Gear badge + trip distance along the bottom.
+    x.fillStyle = gearR ? "#ffc040" : "#0cd29d"; x.font = "800 22px system-ui, sans-serif"; x.fillText(gearR ? "R" : "D", 262, 194);
+    x.fillStyle = "#7c8692"; x.font = "600 16px system-ui, sans-serif"; x.fillText(tripTxt + " km", 342, 194);
+    if (high) { x.fillStyle = "#3f8cff"; x.font = "800 24px system-ui, sans-serif"; x.fillText("≡D", 320, 34); }
     [-1, 1].forEach(function (d) {
-      var lit = blink === d && on, ax = d < 0 ? 210 : 390;
-      x.fillStyle = lit ? "#3ee07a" : "#1e2a22"; x.beginPath();
-      x.moveTo(ax + d * 22, 26); x.lineTo(ax, 10); x.lineTo(ax, 18); x.lineTo(ax - d * 16, 18); x.lineTo(ax - d * 16, 34); x.lineTo(ax, 34); x.lineTo(ax, 42); x.closePath(); x.fill();
+      var lit = blink === d && on, ax = d < 0 ? 236 : 404;
+      x.fillStyle = lit ? "#3ee07a" : "#18241d"; x.beginPath();
+      x.moveTo(ax + d * 24, 34); x.lineTo(ax, 16); x.lineTo(ax, 25); x.lineTo(ax - d * 18, 25); x.lineTo(ax - d * 18, 43); x.lineTo(ax, 43); x.lineTo(ax, 52); x.closePath(); x.fill();
     });
     clusterTex.needsUpdate = true;
+  }
+  // Live infotainment screen in the centre stack: street name, next turn and weather/temp.
+  function drawInfoScreen(G, pc) {
+    var street = G.street || (pc.st && pc.st.street) || G.lesson.name || "Övningskörning";
+    var pend = G.course.pending, arr = "↑", sub = "Följ vägen";
+    if (pend && pend.s0 - G.p.s < 200) {
+      var dm = Math.max(10, Math.round(Math.max(0, pend.s0 - G.p.s) / 10) * 10);
+      if (pend.kind === "round") {
+        arr = pend.st.turn ? "↺" : "⟳" + pend.want;
+        sub = (pend.st.turn ? "Vändplan" : "Avfart " + pend.want) + " · " + dm + " m";
+      } else if (pend.kind === "junction") {
+        arr = pend.want === 1 ? "↱" : pend.want === -1 ? "↰" : "↑";
+        sub = (pend.want === 1 ? "Höger" : pend.want === -1 ? "Vänster" : "Rakt fram") + " · " + dm + " m";
+      }
+    } else if (G.gps) sub = "Till " + G.gps;
+    var temp = snowy ? "−2°C" : rainy ? "8°C" : night ? "6°C" : "15°C";
+    var key = street + "|" + arr + "|" + sub + "|" + temp;
+    if (key === infoKey) return;
+    infoKey = key;
+    var x = infoCv.getContext("2d"), W = 320, H = 192;
+    var bg = x.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, "#102230"); bg.addColorStop(1, "#0a1620");
+    x.fillStyle = bg; x.fillRect(0, 0, W, H);
+    // Subtle map grid lines in the background.
+    x.strokeStyle = "rgba(120,180,210,0.12)"; x.lineWidth = 2;
+    x.beginPath(); x.moveTo(0, 128); x.lineTo(W, 128); x.moveTo(210, 42); x.lineTo(210, H); x.moveTo(95, 42); x.lineTo(135, H); x.stroke();
+    // Top bar.
+    x.fillStyle = "rgba(0,0,0,0.35)"; x.fillRect(0, 0, W, 34);
+    x.fillStyle = "#8fd8c3"; x.font = "700 15px system-ui, sans-serif"; x.textAlign = "left"; x.textBaseline = "middle";
+    x.fillText("NAV", 14, 18);
+    x.fillStyle = "#b8c6d2"; x.font = "600 15px system-ui, sans-serif"; x.textAlign = "right";
+    x.fillText(temp, W - 14, 18);
+    // Turn arrow badge + instruction.
+    x.fillStyle = "#0cd29d"; x.fillRect(16, 52, 58, 58);
+    x.fillStyle = "#06221b"; x.font = "900 32px system-ui, sans-serif"; x.textAlign = "center";
+    x.fillText(arr, 45, 84);
+    x.fillStyle = "#f2f5f8"; x.font = "700 21px system-ui, sans-serif"; x.textAlign = "left";
+    x.fillText(sub.slice(0, 22), 88, 74);
+    x.fillStyle = "#8ea6b8"; x.font = "600 15px system-ui, sans-serif";
+    x.fillText(street.slice(0, 26), 88, 102);
+    // Road ribbon preview at bottom.
+    x.fillStyle = "#1d384c"; x.fillRect(16, 132, W - 32, 42);
+    x.fillStyle = "#0cd29d"; x.fillRect(26, 150, W - 52, 6);
+    infoTex.needsUpdate = true;
   }
 
   function resize() {
@@ -510,6 +706,40 @@
     mapRoads.forEach(function (m) { scene.add(m); });
     mapAt = { x: p.x, y: p.y };
   }
+  var busParts = null;
+  function osmStyleIdx(col, fallback) {
+    if (!col) return fallback;
+    var s = col.toLowerCase();
+    if (/red|maroon|crimson|falun/.test(s)) return 0;
+    if (/yellow|gold|ochre|amber/.test(s)) return 1;
+    if (/white|ivory|snow/.test(s)) return 2;
+    if (/brick|orange|brown|terracotta|rust/.test(s)) return 3;
+    if (/blue|slate|navy/.test(s)) return 4;
+    if (/beige|tan|sand|cream|wheat/.test(s)) return 5;
+    if (/grey|gray|silver/.test(s)) return 6;
+    if (/green|olive|sage/.test(s)) return 7;
+    if (s[0] === "#" && s.length === 7) {
+      var r = parseInt(s.slice(1, 3), 16), g = parseInt(s.slice(3, 5), 16), b = parseInt(s.slice(5, 7), 16);
+      if (r > g + 35 && r > b + 35) return g > 110 ? 3 : 0;
+      if (r > 180 && g > 155 && b < 130) return 1;
+      if (b > r + 15) return 4;
+      if (g > r + 15) return 7;
+      if (r > 205 && g > 200 && b > 190) return 2;
+      if (r > 165 && g > 145) return 5;
+      return 6;
+    }
+    return fallback;
+  }
+  function pushPart(pos, nrm, col, geo, cx, cy, cz, ca, sa, lx0, ly0, lz0, sx, sy, sz, cObj) {
+    var P2 = geo.attributes.position.array, N2 = geo.attributes.normal.array;
+    for (var i = 0; i < P2.length; i += 3) {
+      var lx = P2[i] * sx + lx0, ly = P2[i + 1] * sy + ly0, lz = P2[i + 2] * sz + lz0;
+      pos.push(cx + lx * ca - lz * sa, cy + ly, cz + lx * sa + lz * ca);
+      var nxl = N2[i], nzl = N2[i + 2];
+      nrm.push(nxl * ca - nzl * sa, N2[i + 1], nxl * sa + nzl * ca);
+      col.push(cObj.r, cObj.g, cObj.b);
+    }
+  }
   function buildTile(api, A, tx, ty) {
     var pos = [], nrm = [], col = [], wPos = [], wNrm = [], wCol = [], wUv = [], hidden = 0, COL = api.COL;
     var hs = api.housesNear(A, tx * TILE + TILE / 2, ty * TILE + TILE / 2, TILE / 2, true).filter(function (h) {
@@ -517,17 +747,40 @@
     });
     var plinthCol = new T.Color(0x74716c), flatRoofCols = [new T.Color(0x4c5158), new T.Color(0x5c5852), new T.Color(0x43484f)];
     var indStyles = [2, 3, 5, 6];
+    var facadeBaseCols = [0x9c3b32, 0xd9be78, 0xe0dbd0, 0xa85d46, 0x8c9ea8, 0xcbb99f, 0xe6e3da, 0x9aa893].map(function (c) { return new T.Color(c); });
     hs.forEach(function (h) {
       if (h.hide) { hidden++; return; }
       var P = h.pts, n = P.length, area = 0, i;
       for (i = 0; i < n; i++) { var a = P[i], b = P[(i + 1) % n]; area += a.x * b.y - b.x * a.y; }
       var big = Math.abs(area) / 2, sgn = area > 0 ? 1 : -1;
       var bt = h.btype || "";
+      var isChurch = bt === "church" || bt === "chapel";
+      var isFuel = bt === "fuel";
       var isShed = bt === "garage" || bt === "garages" || bt === "shed" || bt === "carport" || bt === "outbuilding" || big < 48;
       var isInd = bt === "industrial" || bt === "warehouse" || bt === "retail" || bt === "commercial" || bt === "supermarket" || big > 850;
       var isApt = bt === "apartments" || bt === "office" || bt === "school" || bt === "hospital" || bt === "public";
+      if (isFuel) {
+        // Petrol station canopy on slim columns instead of a solid block.
+        var trisF = T.ShapeUtils.triangulateShape(P.map(function (q) { return new T.Vector2(q.x, q.y); }), []);
+        var fcTop = new T.Color(0xeceef2), fcTrim = new T.Color(0xd83a32), fcCol = new T.Color(0xc8ccd2);
+        trisF.forEach(function (tr) {
+          tr.forEach(function (ix) { pos.push(P[ix].x, 4.9, P[ix].y); nrm.push(0, 1, 0); col.push(fcTop.r, fcTop.g, fcTop.b); });
+        });
+        for (i = 0; i < n; i++) {
+          var fa = P[i], fb = P[(i + 1) % n], fdx = fb.x - fa.x, fdy = fb.y - fa.y, fl = Math.hypot(fdx, fdy) || 1;
+          var fnx = fdy / fl * sgn, fnz = -fdx / fl * sgn;
+          pos.push(fa.x, 4.2, fa.y, fb.x, 4.2, fb.y, fb.x, 4.9, fb.y, fa.x, 4.2, fa.y, fb.x, 4.9, fb.y, fa.x, 4.9, fa.y);
+          for (var fk = 0; fk < 6; fk++) { nrm.push(fnx, 0, fnz); col.push(fcTrim.r, fcTrim.g, fcTrim.b); }
+          var px = fa.x * 0.78 + h.cx * 0.22, pz = fa.y * 0.78 + h.cy * 0.22;
+          if (!busParts) busParts = { box: new T.BoxGeometry(1, 1, 1).toNonIndexed() };
+          pushPart(pos, nrm, col, busParts.box, px, 0, pz, 1, 0, 0, 2.1, 0, 0.36, 4.2, 0.36, fcCol);
+        }
+        return;
+      }
       var plinth = isShed ? 0.25 : 0.48, floors, H;
-      if (h.h) {
+      if (isChurch) {
+        floors = 2; H = 8.5;
+      } else if (h.h) {
         H = Math.max(3.0, h.h);
         floors = Math.max(1, Math.min(9, Math.round((H - plinth) / 3.0)));
       } else if (isShed) {
@@ -543,13 +796,14 @@
       } else {
         floors = 2 + (h.id % 3); H = plinth + floors * 3.1;
       }
-      var styleIdx = isInd ? indStyles[h.id % indStyles.length] : (h.id % 8);
+      var defStyle = isChurch ? 3 : isInd ? indStyles[h.id % indStyles.length] : (h.id % 8);
+      var styleIdx = osmStyleIdx(h.col, defStyle);
       var colIdx = styleIdx % 4, rowIdx = Math.floor(styleIdx / 4), pad = 0.008;
       var uCell0 = colIdx * 0.25 + pad, uCell1 = (colIdx + 1) * 0.25 - pad;
       var uBlank1 = uCell0 + 0.025;
       var vCell0 = (1 - rowIdx) * 0.5 + pad, vCell1 = (2 - rowIdx) * 0.5 - pad;
       var shade = 0.94 + ((h.id * 17) % 11) * 0.01;
-      var rc = (isInd || big >= 360) ? flatRoofCols[h.id % flatRoofCols.length] : new T.Color(COL.roofs[Math.floor(h.id / 7) % COL.roofs.length]);
+      var rc = isChurch ? new T.Color(0x3a5a4e) : (isInd || big >= 360) ? flatRoofCols[h.id % flatRoofCols.length] : new T.Color(COL.roofs[Math.floor(h.id / 7) % COL.roofs.length]);
       var flH = (H - plinth) / floors;
       for (i = 0; i < n; i++) {
         var A0 = P[i], B0 = P[(i + 1) % n], dx = B0.x - A0.x, dy = B0.y - A0.y, l = Math.hypot(dx, dy) || 1;
@@ -574,18 +828,45 @@
           }
         }
       }
-      if (big < 360 && !isInd) {
-        // Villa/house: a pitched roof rising from every wall to a point above the middle.
+      var addTri = function (ax, ay, az, bx, by, bz, cx2, cy2, cz2, cObj, flipUp) {
+        var ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx2 - ax, vy = cy2 - ay, vz = cz2 - az;
+        var fx = uy * vz - uz * vy, fy = uz * vx - ux * vz, fz = ux * vy - uy * vx, fl = Math.hypot(fx, fy, fz) || 1;
+        if (flipUp && fy < 0) { fx = -fx; fy = -fy; fz = -fz; }
+        pos.push(ax, ay, az, bx, by, bz, cx2, cy2, cz2);
+        for (var k2 = 0; k2 < 3; k2++) { nrm.push(fx / fl, fy / fl, fz / fl); col.push(cObj.r, cObj.g, cObj.b); }
+      };
+      if (n === 4 && big < 360 && !isInd && !isChurch) {
+        // Authentic Swedish gable roof (sadeltak) along the house's longest axis, with gable end walls.
+        var l01 = Math.hypot(P[1].x - P[0].x, P[1].y - P[0].y), l12 = Math.hypot(P[2].x - P[1].x, P[2].y - P[1].y);
+        var o = l01 >= l12 ? 0 : 1;
+        var p0 = P[o], p1 = P[(o + 1) % 4], p2 = P[(o + 2) % 4], p3 = P[(o + 3) % 4];
+        var r0x = (p0.x + p3.x) * 0.5, r0z = (p0.y + p3.y) * 0.5, r1x = (p1.x + p2.x) * 0.5, r1z = (p1.y + p2.y) * 0.5;
+        var span = Math.min(l01, l12), topG = H + Math.min(isShed ? 1.15 : 3.2, span * (isShed ? 0.22 : 0.34));
+        var wc = facadeBaseCols[styleIdx];
+        addTri(p0.x, H, p0.y, p1.x, H, p1.y, r1x, topG, r1z, rc, true);
+        addTri(p0.x, H, p0.y, r1x, topG, r1z, r0x, topG, r0z, rc, true);
+        addTri(p2.x, H, p2.y, p3.x, H, p3.y, r0x, topG, r0z, rc, true);
+        addTri(p2.x, H, p2.y, r0x, topG, r0z, r1x, topG, r1z, rc, true);
+        addTri(p3.x, H, p3.y, p0.x, H, p0.y, r0x, topG, r0z, wc, false);
+        addTri(p1.x, H, p1.y, p2.x, H, p2.y, r1x, topG, r1z, wc, false);
+      } else if ((big < 360 && !isInd) || isChurch) {
+        // Hip roof rising to centre; churches also get a tall Swedish tower with copper spire.
         var cx = 0, cz = 0;
         P.forEach(function (q) { cx += q.x; cz += q.y; }); cx /= n; cz /= n;
-        var top = H + Math.min(isShed ? 1.1 : 3.4, (isShed ? 0.16 : 0.30) * Math.sqrt(big));
+        var top = H + Math.min(isChurch ? 6.5 : isShed ? 1.1 : 3.4, (isChurch ? 0.42 : isShed ? 0.16 : 0.30) * Math.sqrt(big));
         for (i = 0; i < n; i++) {
           var a1 = P[i], b1 = P[(i + 1) % n];
-          var ux = b1.x - a1.x, uz = b1.y - a1.y, vx = cx - a1.x, vy = top - H, vz = cz - a1.y;
-          var fx = -(uz * vy), fy = uz * vx - ux * vz, fz = ux * vy, fl = Math.hypot(fx, fy, fz) || 1;
-          if (fy < 0) { fx = -fx; fy = -fy; fz = -fz; }
-          pos.push(a1.x, H, a1.y, b1.x, H, b1.y, cx, top, cz);
-          for (var k2 = 0; k2 < 3; k2++) { nrm.push(fx / fl, fy / fl, fz / fl); col.push(rc.r, rc.g, rc.b); }
+          addTri(a1.x, H, a1.y, b1.x, H, b1.y, cx, top, cz, rc, true);
+        }
+        if (isChurch) {
+          if (!busParts) busParts = { box: new T.BoxGeometry(1, 1, 1).toNonIndexed() };
+          var twC = facadeBaseCols[styleIdx], spC = new T.Color(0x2f5347);
+          pushPart(pos, nrm, col, busParts.box, cx, H, cz, 1, 0, 0, 6.5, 0, 5.2, 13.0, 5.2, twC);
+          var spTop = H + 26.0, twY = H + 13.0, hwT = 2.7;
+          [[cx - hwT, cz - hwT, cx + hwT, cz - hwT], [cx + hwT, cz - hwT, cx + hwT, cz + hwT],
+           [cx + hwT, cz + hwT, cx - hwT, cz + hwT], [cx - hwT, cz + hwT, cx - hwT, cz - hwT]].forEach(function (s) {
+            addTri(s[0], twY, s[1], s[2], twY, s[3], cx, spTop, cz, spC, true);
+          });
         }
       } else {
         var tris = T.ShapeUtils.triangulateShape(P.map(function (q) { return new T.Vector2(q.x, q.y); }), []);
@@ -674,6 +955,41 @@
               col.push(cp[4].r, cp[4].g, cp[4].b);
             }
           });
+        });
+      }
+    }
+    // Real Swedish bus stops (busskur + yellow/blue E22 Busshållplats sign), baked into the tile mesh.
+    if (api.busStopsNear) {
+      var bs = api.busStopsNear(A, tx * TILE + TILE / 2, ty * TILE + TILE / 2, TILE / 2).filter(function (b) {
+        return Math.floor(b.x / TILE) === tx && Math.floor(b.y / TILE) === ty;
+      });
+      if (bs.length) {
+        if (!busParts) busParts = { box: new T.BoxGeometry(1, 1, 1).toNonIndexed() };
+        var frameC = new T.Color(0x2e343c), roofC = new T.Color(0x3a404a), glassB = new T.Color(0x88b4cc);
+        var woodC = new T.Color(0x7c5334), poleC = new T.Color(0x9aa0a8), signBlue = new T.Color(0x1b56b0);
+        var signYel = new T.Color(0xf6c424), padC = new T.Color(0xb6b2a8), boardC = new T.Color(0xe6b800);
+        bs.forEach(function (b) {
+          var ca = Math.cos(b.a), sa = Math.sin(b.a), B = busParts.box;
+          // Paving pad + Swedish E22 bus stop pole & sign facing approaching traffic.
+          pushPart(pos, nrm, col, B, b.x, 0, b.y, ca, sa, 0, 0.04, 0, 2.2, 0.08, 5.2, padC);
+          pushPart(pos, nrm, col, B, b.x, 0, b.y, ca, sa, -0.55, 1.35, -2.25, 0.08, 2.7, 0.08, poleC);
+          pushPart(pos, nrm, col, B, b.x, 0, b.y, ca, sa, -0.55, 2.42, -2.25, 0.56, 0.62, 0.07, signBlue);
+          pushPart(pos, nrm, col, B, b.x, 0, b.y, ca, sa, -0.55, 2.42, -2.25, 0.42, 0.36, 0.09, signYel);
+          pushPart(pos, nrm, col, B, b.x, 0, b.y, ca, sa, -0.55, 1.48, -2.25, 0.24, 0.42, 0.10, boardC);   // timetable case
+          if (b.shelter) {
+            // Classic Swedish busskur: dark steel posts, overhanging roof, blue-tinted glass panels & wooden bench.
+            pushPart(pos, nrm, col, B, b.x, 0, b.y, ca, sa, 0.05, 2.42, 0, 1.65, 0.12, 4.1, roofC);
+            pushPart(pos, nrm, col, B, b.x, 0, b.y, ca, sa, -0.74, 2.38, 0, 0.08, 0.18, 4.1, signBlue);   // blue stop header strip
+            [[0.72, -1.85], [0.72, 1.85], [0.72, 0], [-0.58, -1.85], [-0.58, 1.85]].forEach(function (pt) {
+              pushPart(pos, nrm, col, B, b.x, 0, b.y, ca, sa, pt[0], 1.2, pt[1], 0.08, 2.4, 0.08, frameC);
+            });
+            pushPart(pos, nrm, col, B, b.x, 0, b.y, ca, sa, 0.72, 1.25, 0, 0.05, 2.05, 3.65, glassB);     // back glass wall
+            pushPart(pos, nrm, col, B, b.x, 0, b.y, ca, sa, 0.08, 1.25, -1.85, 1.25, 2.05, 0.05, glassB); // side glass
+            pushPart(pos, nrm, col, B, b.x, 0, b.y, ca, sa, 0.08, 1.25, 1.85, 1.25, 2.05, 0.05, glassB);
+            pushPart(pos, nrm, col, B, b.x, 0, b.y, ca, sa, 0.35, 0.48, 0, 0.46, 0.08, 2.8, woodC);       // wooden bench
+            pushPart(pos, nrm, col, B, b.x, 0, b.y, ca, sa, 0.35, 0.24, -1.0, 0.4, 0.45, 0.08, frameC);
+            pushPart(pos, nrm, col, B, b.x, 0, b.y, ca, sa, 0.35, 0.24, 1.0, 0.4, 0.45, 0.08, frameC);
+          }
         });
       }
     }
@@ -884,7 +1200,7 @@
       dig.add(mesh(box(0.25, 0.25, 2.6), mat(0xf2b31b), 0, 2.2, -1.6));
       place(dig, qd.x, qd.y, qd.a + 0.3);
     }
-    if (st.bus) {
+    if (st.bus && !st.bus.real) {
       var b = at(7.2, st.bus.s), shelter = new T.Group();
       shelter.add(mesh(box(1.6, 0.1, 4.2), mat(0x3a3f45), 0, 2.4, 0));
       shelter.add(mesh(box(0.06, 2.3, 4.0), new T.MeshLambertMaterial({ color: 0x9fc3d6, transparent: true, opacity: 0.45 }), 0.75, 1.2, 0));
@@ -1381,7 +1697,7 @@
     scene.background.setHex(sky); scene.fog.color.setHex(sky);
     scene.fog.near = night ? 20 : rainy ? 22 : snowy ? 25 : 55; scene.fog.far = night ? 110 : rainy ? 90 : snowy ? 95 : 135;
     baseFog = [scene.fog.near, scene.fog.far];
-    grass.material = mat(snowy ? 0xe6ebee : 0x709c54);
+    grass.material.color.setHex(snowy ? 0xe6ebee : 0x709c54);
     paintSky(snowy, night);
     if (rainy) { clouds.visible = false; forest.children[0].material.color.setHex(0x7f8a86); }
     if (flakes) { scene.remove(flakes); flakes.geometry.dispose(); flakes.material.dispose(); flakes = null; }
@@ -1419,7 +1735,7 @@
     var api = window.SPEL.api;
     canvas.style.display = "";
     if (G !== lastG) {
-      clearAll(); lastG = G; lastPieces = 0; lastLook = { "-1": -99, "1": -99 }; camA = G.p.a; setWeather(G.lesson.weather);
+      clearAll(); lastG = G; lastPieces = 0; lastLook = { "-1": -99, "1": -99 }; camA = G.p.a; carPitch = 0; carRoll = 0; prevV3 = G.p.v; setWeather(G.lesson.weather);
       // On the real map one sees far: the haze starts later and the painted forest ring moves out.
       var real = !!api.mapArea();
       if (real) { scene.fog.near = 140; scene.fog.far = MAP_R; baseFog = [140, MAP_R]; }
@@ -1466,32 +1782,53 @@
       var dd = f.s - (p.s + 0.9);
       if (Math.abs(dd) < 2.2) bump += Math.cos(dd / 2.2 * Math.PI / 2) * Math.min(0.18, p.v * 0.012);
     });
-    rig.position.set(p.x - rx * 0.36 - fx * 0.2, 1.22 + bump, p.y - ry * 0.36 - fy * 0.2);
+    var baseH = hgFor ? api.hAt(p.x, p.y) : 0;
+    rig.position.set(p.x - rx * 0.36 - fx * 0.2, 1.22 + bump + baseH, p.y - ry * 0.36 - fy * 0.2);
     updateSnow(p, dt);
     var foggy = G.course.pieceAt(p.s).st.fog, fn = foggy ? 6 : baseFog[0], ff = foggy ? 38 : baseFog[1];
     scene.fog.near += (fn - scene.fog.near) * Math.min(1, dt * 0.8); scene.fog.far += (ff - scene.fog.far) * Math.min(1, dt * 0.8);
-    rig.rotation.set(0, -camA, 0);
+    // Real hill pitch & cross-slope roll + subtle acceleration/braking pitch and turn lean.
+    if (prevA === null) prevA = p.a;
+    var rate = dt > 0 ? api.angDiff(p.a, prevA) / dt : 0; prevA = p.a;
+    var accel = dt > 0 ? Math.max(-8, Math.min(5, (p.v - prevV3) / dt)) : 0; prevV3 = p.v;
+    var slope = api.slopeAt ? api.slopeAt(p) : 0;
+    var cSlope = hgFor ? Math.max(-0.12, Math.min(0.12, (api.hAt(p.x + rx * 3, p.y + ry * 3) - api.hAt(p.x - rx * 3, p.y - ry * 3)) / 6)) : 0;
+    var tgtPitch = Math.atan(slope) + accel * 0.0045;
+    var tgtRoll = cSlope * 0.55 + Math.max(-0.03, Math.min(0.03, rate * p.v * 0.0025));
+    carPitch += (tgtPitch - carPitch) * Math.min(1, dt * 6);
+    carRoll += (tgtRoll - carRoll) * Math.min(1, dt * 6);
+    rig.rotation.set(carPitch, -camA, carRoll);
     if (lookKey) {
       lookHeld += dt;
       lookY += (lookKey * (lookHeld < 0.45 ? 1.45 : 2.35) - lookY) * Math.min(1, dt * 7);
     } else if (!dragging) { var back = Math.min(1, dt * 4); lookY -= lookY * back; lookP -= lookP * back; }
     // The head turns about the neck, a little behind the eyes, and looks slightly down at the road.
     if (Math.abs(lookY) > 1.1) lastLook[lookY < 0 ? -1 : 1] = G.t;
-    camera.rotation.set(-0.1 + lookP, -lookY, 0);
-    // The cockpit is lifted by the hills like everything else; the eye goes with it.
-    camera.position.set(Math.sin(lookY) * NECK, hgFor ? api.hAt(p.x, p.y) : 0, NECK - Math.cos(lookY) * NECK);
-    // Steering wheel turns with how fast the car turns.
-    if (prevA === null) prevA = p.a;
-    var rate = dt > 0 ? api.angDiff(p.a, prevA) / dt : 0; prevA = p.a;
-    var want = G.manual ? -p.steer * 7 : Math.max(-2.6, Math.min(2.6, -rate * 2.2));
-    wheelA += (want - wheelA) * Math.min(1, dt * 6);
+    camera.rotation.set(-0.095 + lookP, -lookY, 0);
+    camera.position.set(Math.sin(lookY) * NECK, 0, NECK - Math.cos(lookY) * NECK);
+    // Steering wheel turns smoothly with steering angle; stalks and wipers respond live.
+    var want = G.manual ? -p.steer * 7.2 : Math.max(-2.6, Math.min(2.6, -rate * 2.2));
+    wheelA += (want - wheelA) * Math.min(1, dt * 7);
     wheel.rotation.z = wheelA;
     stalk.rotation.z = -p.blink * 0.25;
+    stalk.rotation.y = p.high ? 0.14 : 0;
+    var wiping = rainy || (snowy && G.lesson.weather !== "ice");
+    if (wiperStalk) wiperStalk.rotation.z = wiping ? 0.18 : 0;
+    if (wipers.length) {
+      if (wiping) wiperPh += dt * (rainy ? 4.4 : 2.6);
+      else wiperPh = 0;
+      var sweep = wiping ? -1.42 + (0.5 - 0.5 * Math.cos(wiperPh)) * 1.45 : -1.42;
+      wipers.forEach(function (w) { w.piv.rotation.z = sweep; });
+    }
     var pc = G.course.pieceAt(p.s);
     gearR = p.gear === "R";
+    if (gearLights.D) { gearLights.D.color.setHex(gearR ? 0x353b42 : 0x0cd29d); gearLights.R.color.setHex(gearR ? 0xffc040 : 0x353b42); }
     beam.intensity = night ? (p.high ? 900 : 380) : 0; beam.distance = p.high ? 130 : 60; beam.angle = p.high ? 0.42 : 0.5;
     beam.target.position.y = p.high ? -0.9 : -1.6;
-    drawCluster(Math.round(p.v * 3.6), G.limit || pc.limit, p.blink, Math.floor(G.t * 2.6) % 2 === 0, night && p.high);
+    var kmh = Math.round(Math.abs(p.v) * 3.6);
+    var rpmFrac = kmh < 2 ? 0.13 : Math.min(0.92, 0.16 + ((kmh % 28) / 28) * 0.48 + (kmh / 160) * 0.28 + Math.max(0, accel) * 0.04);
+    drawCluster(kmh, G.limit || pc.limit, p.blink, Math.floor(G.t * 2.6) % 2 === 0, night && p.high, Math.max(0, p.s) / 1000, rpmFrac);
+    drawInfoScreen(G, pc);
     // With hills on, three.js would leave out what it thinks is out of view from where things sit before
     // the shader lifts them (the cockpit, 10 m up a hill, counted as below the eye), so nothing is left out.
     if (hU.hOn.value) scene.traverse(noCull);
