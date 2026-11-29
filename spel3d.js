@@ -740,57 +740,108 @@
   var treeParts = null, carParts = null, MAP_R = 500, TILE = 120, mapRoads = null, mapAt = null, mapTiles = {}, mapT = -9, mapMat = null, facadeMat = null;
   function makeFacadeMat() {
     if (facadeMat) return facadeMat;
-    var cv = document.createElement("canvas"); cv.width = 1024; cv.height = 512;
+    var cv = document.createElement("canvas"); cv.width = 1024; cv.height = 1024;
     var x = cv.getContext("2d"), S = 256;
     var styles = [
-      { bg: "#9c3b32", mode: "wood", frame: "#f3f1ea", mullion: true },
-      { bg: "#d9be78", mode: "wood", frame: "#f5f3ec", mullion: true },
-      { bg: "#e0dbd0", mode: "plaster", frame: "#f4f2ec", mullion: false },
-      { bg: "#a85d46", mode: "brick", frame: "#f2efe8", mullion: false },
-      { bg: "#8c9ea8", mode: "wood", frame: "#f4f2ec", mullion: true },
-      { bg: "#cbb99f", mode: "plaster", frame: "#f2efe8", mullion: false },
-      { bg: "#e6e3da", mode: "plaster", frame: "#6a7178", mullion: false },
-      { bg: "#9aa893", mode: "wood", frame: "#f4f2ec", mullion: true }
+      { bg: "#9c382e", mode: "wood", frame: "#f5f3ec", mullion: true, door: "#2a4538" },
+      { bg: "#d9bc72", mode: "wood", frame: "#f6f4ee", mullion: true, door: "#3a4654" },
+      { bg: "#e2ddd2", mode: "plaster", frame: "#f4f2ec", mullion: false, door: "#3d444c" },
+      { bg: "#a65942", mode: "brick", frame: "#f2efe8", mullion: false, door: "#3a312c" },
+      { bg: "#8498a6", mode: "wood", frame: "#f5f3ec", mullion: true, door: "#2f3d4c" },
+      { bg: "#ccb89c", mode: "plaster", frame: "#f3f0e8", mullion: false, door: "#4a3f36" },
+      { bg: "#e4e1d8", mode: "plaster", frame: "#5e666e", mullion: false, door: "#2e353d" },
+      { bg: "#91a28a", mode: "wood", frame: "#f5f3ec", mullion: true, door: "#3c4c3a" }
     ];
-    styles.forEach(function (st, idx) {
-      var cx = (idx % 4) * S, cy = Math.floor(idx / 4) * S;
+    function paintWall(st, cx, cy, seed) {
       x.fillStyle = st.bg; x.fillRect(cx, cy, S, S);
-      // Subtle surface texture: Swedish timber boards, brick courses or plaster band.
       if (st.mode === "wood") {
-        x.fillStyle = "rgba(0,0,0,0.08)";
-        for (var bx = 8; bx < S; bx += 16) x.fillRect(cx + bx, cy, 2, S);
-        x.fillStyle = "rgba(255,255,255,0.05)";
-        for (var bx2 = 10; bx2 < S; bx2 += 16) x.fillRect(cx + bx2, cy, 1, S);
+        // Swedish vertical locklistpanel siding with subtle light/shadow ridges.
+        for (var bx = 6; bx < S; bx += 14) {
+          x.fillStyle = "rgba(0,0,0,0.09)"; x.fillRect(cx + bx, cy, 2, S);
+          x.fillStyle = "rgba(255,255,255,0.06)"; x.fillRect(cx + bx + 2, cy, 1.5, S);
+        }
       } else if (st.mode === "brick") {
-        x.fillStyle = "rgba(255,250,242,0.14)";
-        for (var by = 0; by < S; by += 14) x.fillRect(cx, cy + by, S, 1.5);
+        // Multi-tone Swedish brickwork with warm mortar joints.
         for (var r = 0; r * 14 < S; r++) {
           var off = (r % 2) * 16;
-          for (var bkx = off; bkx < S; bkx += 32) x.fillRect(cx + bkx, cy + r * 14, 1.5, 14);
+          for (var bkx = -16 + off; bkx < S; bkx += 32) {
+            var tone = ((r * 7 + bkx * 3 + seed) % 5 - 2) * 0.03;
+            if (tone > 0) { x.fillStyle = "rgba(255,230,200," + tone + ")"; x.fillRect(cx + Math.max(0, bkx), cy + r * 14, 30, 12); }
+            else if (tone < 0) { x.fillStyle = "rgba(30,15,10," + (-tone) + ")"; x.fillRect(cx + Math.max(0, bkx), cy + r * 14, 30, 12); }
+          }
+        }
+        x.fillStyle = "rgba(250,245,235,0.16)";
+        for (var by = 0; by < S; by += 14) x.fillRect(cx, cy + by, S, 1.5);
+        for (var r2 = 0; r2 * 14 < S; r2++) {
+          var off2 = (r2 % 2) * 16;
+          for (var bkx2 = off2; bkx2 < S; bkx2 += 32) x.fillRect(cx + bkx2, cy + r2 * 14, 1.5, 14);
         }
       } else {
-        x.fillStyle = "rgba(0,0,0,0.05)"; x.fillRect(cx, cy + S - 6, S, 6);
-        x.fillStyle = "rgba(255,255,255,0.07)"; x.fillRect(cx, cy + 4, S, 3);
+        // Subtle Nordic plaster texture & horizontal floor-band moulding.
+        x.fillStyle = "rgba(0,0,0,0.06)"; x.fillRect(cx, cy + S - 7, S, 7);
+        x.fillStyle = "rgba(255,255,255,0.09)"; x.fillRect(cx, cy + 4, S, 3);
       }
-      // Subtle top eaves/floor-division shadow.
-      x.fillStyle = "rgba(0,0,0,0.10)"; x.fillRect(cx, cy, S, 8);
-      // Window centred in the bay, leaving wide solid margins on the sides for blind-wall sampling.
-      var wx = cx + 77, wy = cy + 60, ww = 102, wh = 118;
-      x.fillStyle = "rgba(0,0,0,0.18)"; x.fillRect(wx - 4, wy + wh + 6, ww + 8, 8);   // sill shadow
-      x.fillStyle = st.frame; x.fillRect(wx - 9, wy - 9, ww + 18, wh + 18);          // outer trim
-      // Glass pane with subtle sky-to-room gradient.
+      x.fillStyle = "rgba(0,0,0,0.12)"; x.fillRect(cx, cy, S, 9);
+    }
+    // Rows 0..1 (top half): window bays; Rows 2..3 (bottom half): matching ground-floor doors & shopfronts.
+    styles.forEach(function (st, idx) {
+      var colI = idx % 4, rowI = Math.floor(idx / 4);
+      var cx = colI * S, cyW = rowI * S, cyD = (rowI + 2) * S;
+      // --- Window cell ---
+      paintWall(st, cx, cyW, idx);
+      var wx = cx + 74, wy = cyW + 56, ww = 108, wh = 124;
+      x.fillStyle = "rgba(0,0,0,0.22)"; x.fillRect(wx - 5, wy + wh + 6, ww + 10, 10);
+      x.fillStyle = st.frame; x.fillRect(wx - 10, wy - 10, ww + 20, wh + 20);
+      x.fillStyle = "rgba(0,0,0,0.16)"; x.fillRect(wx - 2, wy - 2, ww + 4, wh + 4);
       var g = x.createLinearGradient(wx, wy, wx, wy + wh);
-      g.addColorStop(0, "#465e75"); g.addColorStop(0.55, "#2b3b4c"); g.addColorStop(1, "#1f2a36");
+      g.addColorStop(0, "#54728e"); g.addColorStop(0.5, "#2b3d50"); g.addColorStop(1, "#18222e");
       x.fillStyle = g; x.fillRect(wx, wy, ww, wh);
-      // Soft diagonal sky reflection across glass.
-      x.fillStyle = "rgba(215,235,255,0.14)";
-      x.beginPath(); x.moveTo(wx + 8, wy); x.lineTo(wx + 44, wy); x.lineTo(wx + 12, wy + wh); x.lineTo(wx, wy + wh); x.closePath(); x.fill();
+      // Soft curtains inside residential windows for lived-in warmth.
+      if (st.mode === "wood" || idx === 2 || idx === 5) {
+        x.fillStyle = "rgba(242,236,220,0.22)";
+        x.fillRect(wx, wy, 18, wh * 0.72); x.fillRect(wx + ww - 18, wy, 18, wh * 0.72);
+      }
+      // Crisp diagonal sky reflection across glass.
+      x.fillStyle = "rgba(220,240,255,0.18)";
+      x.beginPath(); x.moveTo(wx + 10, wy); x.lineTo(wx + 48, wy); x.lineTo(wx + 14, wy + wh); x.lineTo(wx, wy + wh); x.closePath(); x.fill();
       // Window mullions (spröjs).
       x.fillStyle = st.frame;
       x.fillRect(wx + ww / 2 - 3, wy, 6, wh);
       if (st.mullion) x.fillRect(wx, wy + wh * 0.44, ww, 5);
-      // Crisp metal/stone window sill.
-      x.fillStyle = "#c8c4bc"; x.fillRect(wx - 11, wy + wh + 5, ww + 22, 6);
+      // Crisp metal/stone sill + subtle top drip cap.
+      x.fillStyle = "#d2cec6"; x.fillRect(wx - 12, wy + wh + 5, ww + 24, 7);
+      x.fillStyle = "rgba(0,0,0,0.14)"; x.fillRect(wx - 11, wy - 12, ww + 22, 3);
+
+      // --- Ground-floor entrance / shopfront cell ---
+      paintWall(st, cx, cyD, idx + 11);
+      if (st.mode === "wood") {
+        // Classic Swedish villa front door (ytterdörr) with glass pane, doorstep & porch lamp.
+        var dx0 = cx + 82, dy0 = cyD + 66, dw = 92, dh = 180;
+        x.fillStyle = st.frame; x.fillRect(dx0 - 10, dy0 - 10, dw + 20, dh + 10);
+        x.fillStyle = st.door; x.fillRect(dx0, dy0, dw, dh);
+        x.fillStyle = "rgba(0,0,0,0.18)"; x.strokeStyle = "rgba(255,255,255,0.12)"; x.lineWidth = 3;
+        x.strokeRect(dx0 + 14, dy0 + 96, dw - 28, 66);
+        var dg = x.createLinearGradient(dx0, dy0 + 14, dx0, dy0 + 82);
+        dg.addColorStop(0, "#6384a0"); dg.addColorStop(1, "#243544");
+        x.fillStyle = st.frame; x.fillRect(dx0 + 18, dy0 + 16, dw - 36, 62);
+        x.fillStyle = dg; x.fillRect(dx0 + 23, dy0 + 21, dw - 46, 52);
+        x.fillStyle = "#d8b468"; x.fillRect(dx0 + dw - 18, dy0 + 96, 8, 18);   // brass door handle
+        x.fillStyle = "#fff2c2"; x.beginPath(); x.arc(dx0 + dw + 22, dy0 + 30, 8, 0, 7); x.fill();   // porch lamp
+        x.fillStyle = "#aba79f"; x.fillRect(dx0 - 18, cyD + S - 14, dw + 36, 14);                    // concrete step
+      } else {
+        // Town building entrance / shopfront display with dark awning & warm interior glass.
+        var sx0 = cx + 26, sy0 = cyD + 60, sw = 204, sh = 188;
+        x.fillStyle = "#2b323a"; x.fillRect(sx0 - 4, sy0 - 4, sw + 8, sh + 4);
+        var sg = x.createLinearGradient(sx0, sy0, sx0, sy0 + sh);
+        sg.addColorStop(0, "#4c6a84"); sg.addColorStop(0.55, "#283948"); sg.addColorStop(1, "#1b242d");
+        x.fillStyle = sg; x.fillRect(sx0 + 6, sy0 + 10, sw - 12, sh - 16);
+        x.fillStyle = "rgba(255,235,195,0.15)"; x.fillRect(sx0 + 14, sy0 + 48, sw * 0.52, sh - 62);
+        x.fillStyle = "#2b323a"; x.fillRect(sx0 + sw * 0.64, sy0 + 10, 8, sh - 10);                  // entrance mullion
+        x.fillStyle = "#cfd4da"; x.fillRect(sx0 + sw * 0.64 + 14, sy0 + 108, 6, 22);                 // steel handle
+        // Crisp dark-teal/charcoal shop awning bar across the top.
+        x.fillStyle = idx % 2 ? "#254952" : "#3a404a"; x.fillRect(sx0 - 8, sy0 - 18, sw + 16, 22);
+        x.fillStyle = "rgba(0,0,0,0.22)"; x.fillRect(sx0 - 8, sy0 + 4, sw + 16, 8);
+      }
     });
     var tex = new T.CanvasTexture(cv);
     if (T.SRGBColorSpace) tex.colorSpace = T.SRGBColorSpace;
@@ -954,33 +1005,64 @@
       }
       var defStyle = isChurch ? 3 : isInd ? indStyles[h.id % indStyles.length] : (h.id % 8);
       var styleIdx = osmStyleIdx(h.col, defStyle);
-      var colIdx = styleIdx % 4, rowIdx = Math.floor(styleIdx / 4), pad = 0.008;
+      var colIdx = styleIdx % 4, rowIdx = Math.floor(styleIdx / 4), pad = 0.006;
       var uCell0 = colIdx * 0.25 + pad, uCell1 = (colIdx + 1) * 0.25 - pad;
-      var uBlank1 = uCell0 + 0.025;
-      var vCell0 = (1 - rowIdx) * 0.5 + pad, vCell1 = (2 - rowIdx) * 0.5 - pad;
+      var uBlank1 = uCell0 + 0.022;
+      // Top half of atlas (v 0.5..1.0): windows; bottom half (v 0.0..0.5): ground-floor doors / shopfronts.
+      var vWin0 = (3 - rowIdx) * 0.25 + pad, vWin1 = (4 - rowIdx) * 0.25 - pad;
+      var vDoor0 = (1 - rowIdx) * 0.25 + pad, vDoor1 = (2 - rowIdx) * 0.25 - pad;
       var shade = 0.94 + ((h.id * 17) % 11) * 0.01;
       var rc = isChurch ? new T.Color(0x3a5a4e) : (isInd || big >= 360) ? flatRoofCols[h.id % flatRoofCols.length] : new T.Color(COL.roofs[Math.floor(h.id / 7) % COL.roofs.length]);
+      var isWoodVilla = !isShed && !isInd && !isChurch && (styleIdx === 0 || styleIdx === 1 || styleIdx === 4 || styleIdx === 7);
+      var trimCol = new T.Color(0xf2f0e8), balcSlab = new T.Color(0xd0cdc5), balcRail = new T.Color(0x3a424c);
+      var chimCol = new T.Color(h.id % 2 ? 0x8b4636 : 0x3a3f46), chimCap = new T.Color(0x22262b);
       var flH = (H - plinth) / floors;
+      // Pick the longest wall for the front door / balconies.
+      var doorEdge = 0, maxEdgeL = 0;
+      for (i = 0; i < n; i++) {
+        var el0 = Math.hypot(P[(i + 1) % n].x - P[i].x, P[(i + 1) % n].y - P[i].y);
+        if (el0 > maxEdgeL) { maxEdgeL = el0; doorEdge = i; }
+      }
       for (i = 0; i < n; i++) {
         var A0 = P[i], B0 = P[(i + 1) % n], dx = B0.x - A0.x, dy = B0.y - A0.y, l = Math.hypot(dx, dy) || 1;
         var nx = dy / l * sgn, nz = -dx / l * sgn;
         // Concrete/stone foundation plinth.
         pos.push(A0.x, 0, A0.y, B0.x, 0, B0.y, B0.x, plinth, B0.y, A0.x, 0, A0.y, B0.x, plinth, B0.y, A0.x, plinth, A0.y);
         for (var kp = 0; kp < 6; kp++) { nrm.push(nx, 0, nz); col.push(plinthCol.r, plinthCol.g, plinthCol.b); }
+        // White Swedish corner boards (vita knutbrädor) on wooden villas.
+        if (isWoodVilla && n <= 8) {
+          if (!busParts) busParts = { box: new T.BoxGeometry(1, 1, 1).toNonIndexed() };
+          pushPart(pos, nrm, col, busParts.box, A0.x, plinth, A0.y, 1, 0, 0, (H - plinth) * 0.5, 0, 0.17, H - plinth, 0.17, trimCol);
+        }
         // Facade walls split into realistic bays & floors; narrow walls or shed short walls stay blind (no squished windows).
         var blind = l < 2.2 || (isShed && l < 3.4);
         var bays = blind ? 1 : Math.max(1, Math.min(24, Math.round(l / (isInd ? 4.2 : 3.2))));
         var u0 = uCell0, u1 = blind ? uBlank1 : uCell1;
+        var doorBay = (!isShed && !isChurch && !blind && i === doorEdge) ? Math.floor(bays / 2) : -1;
         for (var f = 0; f < floors; f++) {
           var y0 = plinth + f * flH, y1 = y0 + flH;
           var sh0 = shade * (f === 0 ? 0.90 : 0.97), sh1 = shade;
           for (var bq = 0; bq < bays; bq++) {
             var t0 = bq / bays, t1 = (bq + 1) / bays;
             var x0 = A0.x + dx * t0, z0 = A0.y + dy * t0, x1 = A0.x + dx * t1, z1 = A0.y + dy * t1;
+            var useDoor = f === 0 && (bq === doorBay || (!isWoodVilla && !isShed && !isChurch && !blind && floors >= 3 && (bq % 2 === 1)));
+            var v0 = useDoor ? vDoor0 : vWin0, v1 = useDoor ? vDoor1 : vWin1;
             wPos.push(x0, y0, z0, x1, y0, z1, x1, y1, z1, x0, y0, z0, x1, y1, z1, x0, y1, z0);
-            wUv.push(u0, vCell0, u1, vCell0, u1, vCell1, u0, vCell0, u1, vCell1, u0, vCell1);
+            wUv.push(u0, v0, u1, v0, u1, v1, u0, v0, u1, v1, u0, v1);
             wCol.push(sh0, sh0, sh0, sh0, sh0, sh0, sh1, sh1, sh1, sh0, sh0, sh0, sh1, sh1, sh1, sh1, sh1, sh1);
             for (var kw = 0; kw < 6; kw++) wNrm.push(nx, 0, nz);
+            // Swedish concrete & steel balconies on upper floors of Eskilstuna apartment blocks.
+            if (f >= 1 && floors >= 3 && !isInd && !isChurch && !blind && i === doorEdge && l >= 9 && (bq % 2 === (h.id % 2)) && bays >= 3) {
+              var bmx = (x0 + x1) * 0.5 + nx * 0.55, bmz = (z0 + z1) * 0.5 + nz * 0.55;
+              if (!api.onStreet || !api.onStreet(A, bmx, bmz, 0.8)) {
+                if (!busParts) busParts = { box: new T.BoxGeometry(1, 1, 1).toNonIndexed() };
+                var ba = Math.atan2(dy, dx), bca = Math.cos(ba), bsa = Math.sin(ba), bw = Math.min(2.5, (l / bays) * 0.78);
+                pushPart(pos, nrm, col, busParts.box, bmx, y0, bmz, bca, bsa, 0, 0.09, 0, bw, 0.16, 1.05, balcSlab);
+                pushPart(pos, nrm, col, busParts.box, bmx, y0, bmz, bca, bsa, 0, 0.62, -0.50 * sgn, bw, 0.88, 0.08, balcRail);
+                pushPart(pos, nrm, col, busParts.box, bmx, y0, bmz, bca, bsa, -bw * 0.48, 0.62, 0, 0.08, 0.88, 1.02, balcRail);
+                pushPart(pos, nrm, col, busParts.box, bmx, y0, bmz, bca, bsa, bw * 0.48, 0.62, 0, 0.08, 0.88, 1.02, balcRail);
+              }
+            }
           }
         }
       }
@@ -992,19 +1074,37 @@
         for (var k2 = 0; k2 < 3; k2++) { nrm.push(fx / fl, fy / fl, fz / fl); col.push(cObj.r, cObj.g, cObj.b); }
       };
       if (n === 4 && big < 360 && !isInd && !isChurch) {
-        // Authentic Swedish gable roof (sadeltak) along the house's longest axis, with gable end walls.
+        // Authentic Swedish gable roof (sadeltak) with overhanging eaves (takfot), gable walls & brick chimney.
         var l01 = Math.hypot(P[1].x - P[0].x, P[1].y - P[0].y), l12 = Math.hypot(P[2].x - P[1].x, P[2].y - P[1].y);
         var o = l01 >= l12 ? 0 : 1;
         var p0 = P[o], p1 = P[(o + 1) % 4], p2 = P[(o + 2) % 4], p3 = P[(o + 3) % 4];
         var r0x = (p0.x + p3.x) * 0.5, r0z = (p0.y + p3.y) * 0.5, r1x = (p1.x + p2.x) * 0.5, r1z = (p1.y + p2.y) * 0.5;
         var span = Math.min(l01, l12), topG = H + Math.min(isShed ? 1.15 : 3.2, span * (isShed ? 0.22 : 0.34));
         var wc = facadeBaseCols[styleIdx];
-        addTri(p0.x, H, p0.y, p1.x, H, p1.y, r1x, topG, r1z, rc, true);
-        addTri(p0.x, H, p0.y, r1x, topG, r1z, r0x, topG, r0z, rc, true);
-        addTri(p2.x, H, p2.y, p3.x, H, p3.y, r0x, topG, r0z, rc, true);
-        addTri(p2.x, H, p2.y, r0x, topG, r0z, r1x, topG, r1z, rc, true);
+        // Extend roof edges outward for realistic overhanging eaves.
+        var rxD = r1x - r0x, rzD = r1z - r0z, rL = Math.hypot(rxD, rzD) || 1, rux = rxD / rL, ruz = rzD / rL;
+        var ovR = isShed ? 0.16 : 0.28, ovE = isShed ? 0.22 : 0.38;
+        var s0x = p0.x - r0x, s0z = p0.y - r0z, s0l = Math.hypot(s0x, s0z) || 1;
+        var s3x = p3.x - r0x, s3z = p3.y - r0z, s3l = Math.hypot(s3x, s3z) || 1;
+        var eH = H - 0.12;
+        var e0x = p0.x + s0x / s0l * ovE - rux * ovR, e0z = p0.y + s0z / s0l * ovE - ruz * ovR;
+        var e1x = p1.x + s0x / s0l * ovE + rux * ovR, e1z = p1.y + s0z / s0l * ovE + ruz * ovR;
+        var e2x = p2.x + s3x / s3l * ovE + rux * ovR, e2z = p2.y + s3z / s3l * ovE + ruz * ovR;
+        var e3x = p3.x + s3x / s3l * ovE - rux * ovR, e3z = p3.y + s3z / s3l * ovE - ruz * ovR;
+        var rr0x = r0x - rux * ovR, rr0z = r0z - ruz * ovR, rr1x = r1x + rux * ovR, rr1z = r1z + ruz * ovR;
+        addTri(e0x, eH, e0z, e1x, eH, e1z, rr1x, topG, rr1z, rc, true);
+        addTri(e0x, eH, e0z, rr1x, topG, rr1z, rr0x, topG, rr0z, rc, true);
+        addTri(e2x, eH, e2z, e3x, eH, e3z, rr0x, topG, rr0z, rc, true);
+        addTri(e2x, eH, e2z, rr0x, topG, rr0z, rr1x, topG, rr1z, rc, true);
         addTri(p3.x, H, p3.y, p0.x, H, p0.y, r0x, topG, r0z, wc, false);
         addTri(p1.x, H, p1.y, p2.x, H, p2.y, r1x, topG, r1z, wc, false);
+        // Classic Swedish brick/metal chimney on residential villas.
+        if (!isShed && big >= 65 && (h.id % 3 !== 0)) {
+          if (!busParts) busParts = { box: new T.BoxGeometry(1, 1, 1).toNonIndexed() };
+          var chX = r0x * 0.65 + r1x * 0.35 + (s0x / s0l) * 0.6, chZ = r0z * 0.65 + r1z * 0.35 + (s0z / s0l) * 0.6;
+          pushPart(pos, nrm, col, busParts.box, chX, topG - 0.5, chZ, 1, 0, 0, 0.72, 0, 0.60, 1.45, 0.60, chimCol);
+          pushPart(pos, nrm, col, busParts.box, chX, topG + 0.96, chZ, 1, 0, 0, 0.06, 0, 0.70, 0.10, 0.70, chimCap);
+        }
       } else if ((big < 360 && !isInd) || isChurch) {
         // Hip roof rising to centre; churches also get a tall Swedish tower with copper spire.
         var cx = 0, cz = 0;
@@ -1067,91 +1167,120 @@
         }
       }
     });
-    // Swedish trees (gran, tall, björk, lövträd), merged into the tile mesh.
+    // Swedish trees (gran, tall, björk, lövträd) and garden bushes with smooth multi-puff canopies & vertical AO.
     var tr = api.treesNear(A, tx * TILE + TILE / 2, ty * TILE + TILE / 2, TILE / 2).filter(function (t) {
       return Math.floor(t.x / TILE) === tx && Math.floor(t.y / TILE) === ty;
     });
     if (!treeParts) treeParts = {
-      crown: new T.IcosahedronGeometry(1, 0).toNonIndexed(),
-      trunk: new T.CylinderGeometry(0.14, 0.22, 1.0, 5).toNonIndexed(),
-      spruce: new T.ConeGeometry(1, 1, 6, 1, true).toNonIndexed()
+      crown: new T.IcosahedronGeometry(1, 1).toNonIndexed(),
+      trunk: new T.CylinderGeometry(0.13, 0.24, 1.0, 7).toNonIndexed(),
+      spruce: new T.ConeGeometry(1, 1, 8, 1, true).toNonIndexed()
     };
-    var greens = [0x3f6e30, 0x4d7a35, 0x5a8a3a, 0x46733a, 0x356235];
-    var brown = new T.Color(0x6b4a2f), pineBark = new T.Color(0x8a5434), birchBark = new T.Color(0xe6e3dc);
-    var spruceLo = new T.Color(0x254b2b), spruceHi = new T.Color(0x305d36), pineTop = new T.Color(0x366037);
-    var birchLo = new T.Color(0x649f4a), birchHi = new T.Color(0x78b458);
+    var greens = [0x3d6e2f, 0x4c7c35, 0x598c3a, 0x437438, 0x356433];
+    var greensHi = [0x51883d, 0x629644, 0x70a64b, 0x578c47, 0x487c42];
+    var brown = new T.Color(0x63442b), pineLo = new T.Color(0x5d3d28), pineHi = new T.Color(0xa65c36);
+    var birchBark = new T.Color(0xebe8e0), birchBand = new T.Color(0x3a3734);
+    var spruce1 = new T.Color(0x1d3e23), spruce2 = new T.Color(0x254d2b), spruce3 = new T.Color(0x2f5e35), spruce4 = new T.Color(0x3b7040);
+    var pineTop1 = new T.Color(0x2d542f), pineTop2 = new T.Color(0x3d6b3c);
+    var birchLo = new T.Color(0x589441), birchMid = new T.Color(0x6ca84e), birchHi = new T.Color(0x80bc5d);
+    var bloomCols = [new T.Color(0xf4efe8), new T.Color(0xe9a6b4), new T.Color(0xf2d974)];
     tr.forEach(function (t) {
       if (t.hide) { hidden++; return; }
       var kind = t.kind || (t.sp ? "spruce" : "leaf"), parts;
+      var ta = (t.id % 17) * 0.37, tc = Math.cos(ta), ts = Math.sin(ta);
       if (kind === "bush") {
-        var bc = new T.Color([0x36652c, 0x437835, 0x2f5a2b, 0x4f843a][t.id % 4]);
+        var bc = new T.Color([0x33622a, 0x407533, 0x2c5728, 0x4c8238][t.id % 4]);
+        var bcHi = new T.Color([0x457c38, 0x538e42, 0x3c6f36, 0x5f9948][t.id % 4]);
         parts = [
-          [treeParts.crown, t.r * 0.95, t.r * 0.72, t.r * 0.55, bc, 0, 0],
-          [treeParts.crown, t.r * 0.65, t.r * 0.55, t.r * 0.48, bc, t.r * 0.45, t.r * 0.22]
+          [treeParts.crown, t.r * 0.92, t.r * 0.66, t.r * 0.50, bc, 0, 0, true],
+          [treeParts.crown, t.r * 0.68, t.r * 0.54, t.r * 0.45, bcHi, tc * t.r * 0.45, ts * t.r * 0.45, true],
+          [treeParts.crown, t.r * 0.60, t.r * 0.48, t.r * 0.40, bc, -ts * t.r * 0.38, tc * t.r * 0.38, true]
         ];
+        if (t.id % 4 === 0) {
+          var blC = bloomCols[t.id % bloomCols.length];
+          parts.push([treeParts.crown, t.r * 0.22, t.r * 0.18, t.r * 0.88, blC, tc * t.r * 0.25, ts * t.r * 0.25, false]);
+          parts.push([treeParts.crown, t.r * 0.19, t.r * 0.16, t.r * 0.72, blC, -tc * t.r * 0.32, ts * t.r * 0.22, false]);
+        }
       } else if (kind === "spruce") {
         parts = [
-          [treeParts.trunk, 1.1, 1.6, 0.8, brown, 0, 0],
-          [treeParts.spruce, t.r * 0.92, t.r * 2.5, t.r * 1.25 + 1.1, spruceLo, 0, 0],
-          [treeParts.spruce, t.r * 0.66, t.r * 2.2, t.r * 2.6 + 1.1, spruceHi, 0, 0]
+          [treeParts.trunk, 1.05, 1.5, 0.75, brown, 0, 0, false],
+          [treeParts.spruce, t.r * 1.02, t.r * 1.9, 1.0 + t.r * 0.95, spruce1, 0, 0, false],
+          [treeParts.spruce, t.r * 0.84, t.r * 1.85, 1.0 + t.r * 1.80, spruce2, 0, 0, false],
+          [treeParts.spruce, t.r * 0.62, t.r * 1.75, 1.0 + t.r * 2.65, spruce3, 0, 0, false],
+          [treeParts.spruce, t.r * 0.38, t.r * 1.45, 1.0 + t.r * 3.45, spruce4, 0, 0, false]
         ];
       } else if (kind === "pine") {
-        var ph = 2.6 + t.r * 1.4;
+        var ph = 2.8 + t.r * 1.5;
         parts = [
-          [treeParts.trunk, 1.05, ph, ph / 2, pineBark, 0, 0],
-          [treeParts.crown, t.r * 0.95, t.r * 0.62, ph + t.r * 0.35, pineTop, 0, 0]
+          [treeParts.trunk, 1.1, ph * 0.45, ph * 0.225, pineLo, 0, 0, false],
+          [treeParts.trunk, 0.88, ph * 0.58, ph * 0.72, pineHi, 0, 0, false],
+          [treeParts.crown, t.r * 0.98, t.r * 0.50, ph + t.r * 0.28, pineTop1, 0, 0, true],
+          [treeParts.crown, t.r * 0.74, t.r * 0.42, ph + t.r * 0.52, pineTop2, tc * t.r * 0.35, ts * t.r * 0.35, true],
+          [treeParts.crown, t.r * 0.65, t.r * 0.38, ph + t.r * 0.36, pineTop1, -tc * t.r * 0.38, -ts * t.r * 0.32, true]
         ];
       } else if (kind === "birch") {
-        var bh = 2.1 + t.r * 0.6;
+        var bh = 2.3 + t.r * 0.65;
         parts = [
-          [treeParts.trunk, 0.72, bh, bh / 2, birchBark, 0, 0],
-          [treeParts.crown, t.r * 0.78, t.r * 1.18, bh + t.r * 0.65, birchLo, 0, 0],
-          [treeParts.crown, t.r * 0.56, t.r * 0.85, bh + t.r * 1.2, birchHi, t.r * 0.25, -t.r * 0.15]
+          [treeParts.trunk, 0.74, bh, bh / 2, birchBark, 0, 0, false],
+          [treeParts.trunk, 0.82, 0.16, bh * 0.28, birchBand, 0, 0, false],
+          [treeParts.trunk, 0.78, 0.14, bh * 0.62, birchBand, 0, 0, false],
+          [treeParts.crown, t.r * 0.76, t.r * 0.96, bh + t.r * 0.55, birchLo, 0, 0, true],
+          [treeParts.crown, t.r * 0.62, t.r * 0.84, bh + t.r * 1.05, birchMid, tc * t.r * 0.30, ts * t.r * 0.30, true],
+          [treeParts.crown, t.r * 0.50, t.r * 0.70, bh + t.r * 1.42, birchHi, -ts * t.r * 0.22, tc * t.r * 0.22, true]
         ];
       } else {
-        var gc = new T.Color(greens[t.id % greens.length]);
+        var gc = new T.Color(greens[t.id % greens.length]), gcHi = new T.Color(greensHi[t.id % greensHi.length]);
         parts = [
-          [treeParts.trunk, 1.0, 1.8, 0.9, brown, 0, 0],
-          [treeParts.crown, t.r * 0.88, t.r * 1.05, 1.5 + t.r * 0.85, gc, 0, 0],
-          [treeParts.crown, t.r * 0.55, t.r * 0.68, 1.7 + t.r * 1.25, gc, t.r * 0.35, t.r * 0.2]
+          [treeParts.trunk, 1.05, 1.9, 0.95, brown, 0, 0, false],
+          [treeParts.crown, t.r * 0.88, t.r * 0.86, 1.65 + t.r * 0.72, gc, 0, 0, true],
+          [treeParts.crown, t.r * 0.68, t.r * 0.72, 1.75 + t.r * 1.02, gcHi, tc * t.r * 0.40, ts * t.r * 0.40, true],
+          [treeParts.crown, t.r * 0.60, t.r * 0.64, 1.60 + t.r * 0.85, gc, -tc * t.r * 0.36, -ts * t.r * 0.36, true]
         ];
       }
       parts.forEach(function (part) {
-        var P2 = part[0].attributes.position.array, N2 = part[0].attributes.normal.array;
+        var P2 = part[0].attributes.position.array, N2 = part[0].attributes.normal.array, ao = part[7];
         for (var i = 0; i < P2.length; i += 3) {
           pos.push(t.x + part[5] + P2[i] * part[1], P2[i + 1] * part[2] + part[3], t.y + part[6] + P2[i + 2] * part[1]);
-          nrm.push(N2[i], N2[i + 1], N2[i + 2]); col.push(part[4].r, part[4].g, part[4].b);
+          nrm.push(N2[i], N2[i + 1], N2[i + 2]);
+          var sh = ao ? (0.86 + (P2[i + 1] + 1) * 0.11) : 1;
+          col.push(Math.min(1, part[4].r * sh), Math.min(1, part[4].g * sh), Math.min(1, part[4].b * sh));
         }
       });
     });
-    // Parked cars inside real parking lots, baked into the same tile mesh.
+    // Parked cars inside real parking lots: varied Swedish silhouettes (sedan/kombi/SUV), 4 round wheels & lights.
     if (api.parkedNear) {
       var pk = api.parkedNear(A, tx * TILE + TILE / 2, ty * TILE + TILE / 2, TILE / 2).filter(function (c) {
         return Math.floor(c.x / TILE) === tx && Math.floor(c.y / TILE) === ty;
       });
       if (pk.length) {
-        if (!carParts) carParts = {
-          body: new T.BoxGeometry(1.78, 0.62, 4.15).toNonIndexed(),
-          cabin: new T.BoxGeometry(1.52, 0.50, 2.02).toNonIndexed(),
-          roof: new T.BoxGeometry(1.44, 0.08, 1.82).toNonIndexed(),
-          axle: new T.BoxGeometry(1.86, 0.34, 0.66).toNonIndexed()
-        };
-        var glassC = new T.Color(0x2a3542), wheelC = new T.Color(0x1e2024);
+        if (!carParts) {
+          var whG = new T.CylinderGeometry(0.32, 0.32, 0.22, 10).toNonIndexed();
+          whG.rotateZ(Math.PI / 2);
+          carParts = {
+            box: new T.BoxGeometry(1, 1, 1).toNonIndexed(),
+            wheel: whG
+          };
+        }
+        var glassC = new T.Color(0x283646), wheelC = new T.Color(0x1b1d21), bumpC = new T.Color(0x272a30);
+        var headC = new T.Color(0xf6f3dc), tailC = new T.Color(0xb82b24);
         pk.forEach(function (c) {
-          var cc = new T.Color(c.color), ca = Math.cos(c.a), sa = Math.sin(c.a);
-          var cparts = [
-            [carParts.axle, 0, 0.22, -1.3, wheelC], [carParts.axle, 0, 0.22, 1.3, wheelC],
-            [carParts.body, 0, 0.56, 0, cc], [carParts.cabin, 0, 1.11, 0.22, glassC], [carParts.roof, 0, 1.39, 0.22, cc]
-          ];
-          cparts.forEach(function (cp) {
-            var P2 = cp[0].attributes.position.array, N2 = cp[0].attributes.normal.array;
-            for (var i = 0; i < P2.length; i += 3) {
-              var lx = P2[i] + cp[1], ly = P2[i + 1] + cp[2], lz = P2[i + 2] + cp[3];
-              pos.push(c.x + lx * ca - lz * sa, ly, c.y + lx * sa + lz * ca);
-              var nxl = N2[i], nzl = N2[i + 2];
-              nrm.push(nxl * ca - nzl * sa, N2[i + 1], nxl * sa + nzl * ca);
-              col.push(cp[4].r, cp[4].g, cp[4].b);
-            }
+          var cc = new T.Color(c.color), ca = Math.cos(c.a), sa = Math.sin(c.a), B = carParts.box, Wg = carParts.wheel;
+          var style = (c.id || 0) % 3;   // 0 sedan, 1 kombi, 2 SUV
+          var suv = style === 2, kombi = style === 1;
+          var bH = suv ? 0.68 : 0.56, bY = suv ? 0.66 : 0.56, cH = suv ? 0.56 : 0.46, cL = kombi ? 2.55 : suv ? 2.35 : 1.95, cZ = kombi ? 0.40 : suv ? 0.26 : 0.16;
+          // 4 cylindrical tyres
+          [[-0.84, -1.30], [0.84, -1.30], [-0.84, 1.30], [0.84, 1.30]].forEach(function (wp) {
+            pushPart(pos, nrm, col, Wg, c.x, 0, c.y, ca, sa, wp[0], 0.32, wp[1], 1, 1, 1, wheelC);
+          });
+          // Main body, bumpers, cabin glass, roof & lights
+          pushPart(pos, nrm, col, B, c.x, 0, c.y, ca, sa, 0, bY, 0, 1.78, bH, 4.22, cc);
+          pushPart(pos, nrm, col, B, c.x, 0, c.y, ca, sa, 0, 0.34, -2.08, 1.74, 0.20, 0.12, bumpC);
+          pushPart(pos, nrm, col, B, c.x, 0, c.y, ca, sa, 0, 0.34, 2.08, 1.74, 0.20, 0.12, bumpC);
+          pushPart(pos, nrm, col, B, c.x, 0, c.y, ca, sa, 0, bY + bH * 0.5 + cH * 0.45, cZ, 1.50, cH, cL, glassC);
+          pushPart(pos, nrm, col, B, c.x, 0, c.y, ca, sa, 0, bY + bH * 0.5 + cH + 0.02, cZ, 1.46, 0.08, cL - 0.14, cc);
+          [-0.58, 0.58].forEach(function (lx) {
+            pushPart(pos, nrm, col, B, c.x, 0, c.y, ca, sa, lx, bY + 0.08, -2.11, 0.34, 0.13, 0.05, headC);
+            pushPart(pos, nrm, col, B, c.x, 0, c.y, ca, sa, lx, bY + 0.10, 2.11, 0.38, 0.13, 0.05, tailC);
           });
         });
       }
@@ -1249,25 +1378,28 @@
   function place(o, x, y, a) { o.position.x = x; o.position.z = y; o.rotation.y = -a; scene.add(o); objs.push(o); return o; }
   function tree(x, y, r) {
     var g = new T.Group();
-    g.add(mesh(new T.CylinderGeometry(0.15, 0.22, 1.6, 5), mat(0x6b4a2f), 0, 0.8, 0));
+    g.add(mesh(new T.CylinderGeometry(0.13, 0.24, 1.7, 7), mat(0x63442b), 0, 0.85, 0));
     if (!shadowMat) shadowMat = keep(new T.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false }));
-    var sh = new T.Mesh(new T.CircleGeometry(r * 0.9, 8), shadowMat); sh.rotation.x = -Math.PI / 2; sh.position.set(0.4, 0.03, 0.4); g.add(sh);
+    var sh = new T.Mesh(new T.CircleGeometry(r * 0.95, 12), shadowMat); sh.rotation.x = -Math.PI / 2; sh.position.set(0.4, 0.03, 0.4); g.add(sh);
     if (Math.random() < 0.4) {
-      // A spruce: three stacked cones, white tips in winter.
-      var dark = snowy ? 0x3d5a46 : 0x2f5a34;
-      for (var k = 0; k < 3; k++) {
-        var cr = r * (1.05 - k * 0.28), ch = r * 1.3;
-        g.add(mesh(new T.CylinderGeometry(0.01, cr, ch, 7), mat(k === 2 && snowy ? 0xf2f5f7 : dark), 0, 1.2 + k * r * 0.75 + ch / 2, 0));   // own shape: sizes vary
+      // A spruce: four stacked cones, white tips in winter.
+      var spCols = snowy ? [0x2e4a38, 0x3b5845, 0x4c6b56, 0xf2f5f7] : [0x1f4025, 0x28512e, 0x316137, 0x3c7342];
+      for (var k = 0; k < 4; k++) {
+        var cr = r * (1.05 - k * 0.23), ch = r * 1.15;
+        g.add(mesh(new T.CylinderGeometry(0.01, cr, ch, 8), mat(spCols[k]), 0, 1.1 + k * r * 0.65 + ch / 2, 0));
       }
       return place(g, x, y, Math.random() * 6);
     }
-    var tone = [0x3f6e30, 0x4d7a35, 0x5a8a3a, 0x46733a][Math.floor(Math.random() * 4)];
-    var top = mesh(new T.IcosahedronGeometry(r, 0), mat(snowy ? 0x4a6650 : tone), 0, 1.4 + r * 0.8, 0);
-    if (snowy) { var cap = mesh(new T.IcosahedronGeometry(r * 0.75, 0), mat(0xf2f5f7), 0, 1.4 + r * 1.35, 0); cap.scale.y = 0.6; g.add(cap); }
-    top.scale.y = 1.25; g.add(top);
-    if (!snowy) {   // a second, smaller crown so the tree is less round
-      var top2 = mesh(new T.IcosahedronGeometry(r * 0.6, 0), mat(tone), r * 0.45, 1.6 + r * 1.2, -r * 0.2);
-      top2.scale.y = 1.2; g.add(top2);
+    var tone = [0x3d6e2f, 0x4c7c35, 0x598c3a, 0x437438][Math.floor(Math.random() * 4)];
+    var hiTone = [0x51883d, 0x629644, 0x70a64b, 0x578c47][Math.floor(Math.random() * 4)];
+    var top = mesh(new T.IcosahedronGeometry(r, 1), mat(snowy ? 0x4a6650 : tone), 0, 1.5 + r * 0.78, 0);
+    if (snowy) { var cap = mesh(new T.IcosahedronGeometry(r * 0.76, 1), mat(0xf2f5f7), 0, 1.5 + r * 1.32, 0); cap.scale.y = 0.58; g.add(cap); }
+    top.scale.y = 1.05; g.add(top);
+    if (!snowy) {
+      var top2 = mesh(new T.IcosahedronGeometry(r * 0.68, 1), mat(hiTone), r * 0.42, 1.65 + r * 1.15, -r * 0.22);
+      top2.scale.y = 1.0; g.add(top2);
+      var top3 = mesh(new T.IcosahedronGeometry(r * 0.58, 1), mat(tone), -r * 0.36, 1.55 + r * 0.92, r * 0.28);
+      top3.scale.y = 0.95; g.add(top3);
     }
     return place(g, x, y, Math.random() * 6);
   }
@@ -1357,8 +1489,8 @@
         var sx = stCv.getContext("2d");
         sx.fillStyle = "#f4f4ee"; sx.fillRect(0, 0, 256, 64);
         sx.strokeStyle = "#1a1e24"; sx.lineWidth = 6; sx.strokeRect(4, 4, 248, 56);
-        sx.fillStyle = "#111418"; sx.font = "800 28px system-ui, sans-serif"; sx.textAlign = "center"; sx.textBaseline = "middle";
-        sx.fillText(st.street.slice(0, 16), 128, 34);
+        sx.fillStyle = "#111418"; sx.font = "800 27px system-ui, sans-serif"; sx.textAlign = "center"; sx.textBaseline = "middle";
+        sx.fillText(st.street.slice(0, 20), 128, 34, 232);
         var stTex = new T.CanvasTexture(stCv); if (T.SRGBColorSpace) stTex.colorSpace = T.SRGBColorSpace;
         var plate = new T.Mesh(new T.PlaneGeometry(1.45, 0.36), new T.MeshBasicMaterial({ map: stTex, side: T.DoubleSide }));
         plate.position.set(0, 2.55, 0.02); sg.add(plate);
@@ -1527,8 +1659,8 @@
   // running, and a cyclist's legs follow the pedals. Every figure faces -z, like the cars.
   var UP = new T.Vector3(0, 1, 0), tubeGeos = {}, tv = new T.Vector3();
   function V(x, y, z) { return new T.Vector3(x, y, z); }
-  function capsule(r, len) { var k = "cap" + r + "," + len; return geos[k] || (geos[k] = keep(new T.CapsuleGeometry(r, len, 4, 10))); }
-  function ball(r) { var k = "ball" + r; return geos[k] || (geos[k] = keep(new T.SphereGeometry(r, 14, 10))); }
+  function capsule(r, len) { var k = "cap" + r + "," + len; return geos[k] || (geos[k] = keep(new T.CapsuleGeometry(r, len, 6, 12))); }
+  function ball(r) { var k = "ball" + r; return geos[k] || (geos[k] = keep(new T.SphereGeometry(r, 16, 12))); }
   // A round rod from a to b (a unit cylinder stretched and turned).
   function tube(a, b, r, m) {
     var o = new T.Mesh(tubeGeos[r] || (tubeGeos[r] = keep(new T.CylinderGeometry(r, r, 1, 8))), m);
@@ -1548,48 +1680,96 @@
   var SKIN = [0xe8c39e, 0xd9a77e, 0xb07a52, 0x8d5a3b, 0xf1d2b3], HAIR = [0x2a1d14, 0x5a3d26, 0xc9a35a, 0x1a1a1a, 0x8a5a3a, 0xb8b8b8],
     LEGS = [0x2b3a55, 0x333840, 0x5a4a3a, 0x1d1f24, 0x6b6f76, 0x3a4a3a];
   function pick(list, id, k) { return list[(id * 7 + (k || 0)) % list.length]; }
-  // A standing person about 1.75 m tall (scaled for a child), arms and legs on pivots.
+  // A standing person about 1.75 m tall (scaled for a child), with layered jacket/scarf/shoes, varied
+  // hairstyles or Swedish beanie/cap, and optional backpack or shoulder bag.
   function person(o) {
-    var g = new T.Group(), sh = soft(o.shirt), tr = soft(o.trousers), sk = soft(o.skin), shoe = soft(0x222428);
+    var pid = o.id || 0;
+    var g = new T.Group(), sh = soft(o.shirt), tr = soft(o.trousers), sk = soft(o.skin);
+    var shoeCol = pick([0x22252a, 0x3b2c22, 0xe8e6e0, 0x2a3548], pid, 5);
+    var shoe = soft(shoeCol), sole = soft(0xd8d8d4);
     var legs = [-1, 1].map(function (sd) {
-      var l = limb(g, sd * 0.1, 0.92, 0, [[0.075, 0.42, tr], [0.065, 0.36, tr]]);
-      l.add(mesh(box(0.11, 0.08, 0.25), shoe, 0, -0.86, -0.05));
+      var l = limb(g, sd * 0.1, 0.92, 0, [[0.075, 0.42, tr], [0.064, 0.36, tr]]);
+      l.add(mesh(box(0.11, 0.065, 0.24), shoe, 0, -0.85, -0.04));
+      l.add(mesh(box(0.116, 0.024, 0.255), sole, 0, -0.89, -0.04));
       return l;
     });
     var pelvis = mesh(capsule(0.12, 0.14), tr, 0, 0.95, 0); pelvis.rotation.z = Math.PI / 2; pelvis.scale.z = 0.75; g.add(pelvis);
-    var torso = mesh(capsule(0.16, 0.3), sh, 0, 1.22, 0); torso.scale.set(1.12, 1, 0.68); g.add(torso);
-    g.add(mesh(cyl(0.05, 0.055, 0.1, 10), sk, 0, 1.57, 0));
-    var head = mesh(ball(0.105), sk, 0, 1.69, 0); head.scale.y = 1.1; g.add(head);
-    if (o.hair != null) { var hair = mesh(ball(0.11), soft(o.hair), 0, 1.72, 0.02); hair.scale.set(1, 0.85, 1); g.add(hair); }
-    [-0.037, 0.037].forEach(function (x) { g.add(mesh(ball(0.012), mat(0x1a1a1a), x, 1.7, -0.1)); });
+    g.add(mesh(box(0.32, 0.045, 0.19), soft(0x23201e), 0, 1.01, 0));   // belt / jacket hem
+    var torso = mesh(capsule(0.165, 0.31), sh, 0, 1.24, 0); torso.scale.set(1.12, 1, 0.70); g.add(torso);
+    // Collar / warm scarf around the neck.
+    var scarfCol = pick([0xc83e36, 0x2c4a6e, 0xd8b86a, 0x3a4048, 0xe6e2d8], pid, 2);
+    var collar = mesh(cyl(0.082, 0.098, 0.065, 12), soft(o.hair == null ? 0x1d2a4a : scarfCol), 0, 1.52, 0); g.add(collar);
+    g.add(mesh(cyl(0.048, 0.054, 0.1, 10), sk, 0, 1.58, 0));
+    var head = mesh(ball(0.105), sk, 0, 1.69, 0); head.scale.y = 1.08; g.add(head);
+    g.add(mesh(ball(0.017), sk, 0, 1.675, -0.105));                    // subtle nose
+    if (o.hair != null) {
+      var hMat = soft(o.hair), hStyle = pid % 5;
+      if (hStyle === 3) {
+        // Knit Swedish beanie (mössa).
+        var bCol = soft(pick([0x24344c, 0x7c2e2e, 0x3a483c, 0xc29336, 0x2d3036], pid, 4));
+        var hat = mesh(new T.SphereGeometry(0.116, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), bCol, 0, 1.71, 0.005); hat.scale.set(1, 1.08, 1.02); g.add(hat);
+        g.add(mesh(cyl(0.114, 0.116, 0.036, 14), bCol, 0, 1.73, 0.005));
+      } else if (hStyle === 4) {
+        // Baseball cap + hair underneath.
+        var cMat = soft(pick([0x22385c, 0x26292e, 0x5c362e, 0x305844], pid, 6));
+        var cap = mesh(new T.SphereGeometry(0.114, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), cMat, 0, 1.72, 0.005); g.add(cap);
+        g.add(mesh(box(0.16, 0.016, 0.11), cMat, 0, 1.73, -0.11));
+        var underH = mesh(ball(0.104), hMat, 0, 1.69, 0.03); underH.scale.set(0.96, 0.8, 0.9); g.add(underH);
+      } else {
+        var hair = mesh(ball(0.112), hMat, 0, 1.72, 0.02); hair.scale.set(1.02, 0.88, 1.04); g.add(hair);
+        if (hStyle === 1) {
+          // Longer hair down the back of the neck.
+          var backH = mesh(capsule(0.088, 0.14), hMat, 0, 1.61, 0.055); backH.scale.set(1.12, 1, 0.65); g.add(backH);
+        } else if (hStyle === 2) {
+          // Ponytail.
+          var pony = mesh(capsule(0.038, 0.14), hMat, 0, 1.64, 0.125); pony.rotation.x = 0.35; g.add(pony);
+        }
+      }
+    }
+    [-0.037, 0.037].forEach(function (x) {
+      g.add(mesh(ball(0.011), mat(0x1a1a1a), x, 1.70, -0.10));
+      g.add(mesh(box(0.026, 0.007, 0.006), soft(o.hair != null ? o.hair : 0x2a1d14), x, 1.724, -0.10));
+    });
+    // Optional backpack on adult walkers.
+    if (o.bag) {
+      var bagC = soft(pick([0x2a3648, 0x4c3a2e, 0x2f4f42, 0x6b2f35], pid, 3));
+      g.add(mesh(box(0.27, 0.36, 0.14), bagC, 0, 1.28, 0.17));
+      g.add(mesh(box(0.22, 0.14, 0.04), soft(0x1d2228), 0, 1.18, 0.25));
+    }
     var arms = [-1, 1].map(function (sd) {
-      var a = limb(g, sd * 0.205, 1.47, 0, [[0.052, 0.28, sh], [0.046, 0.25, sh]]);
-      a.add(mesh(ball(0.045), sk, 0, -0.58, 0)); a.rotation.z = sd * 0.07;
+      var a = limb(g, sd * 0.205, 1.47, 0, [[0.054, 0.28, sh], [0.047, 0.25, sh]]);
+      a.add(mesh(ball(0.044), sk, 0, -0.58, 0)); a.rotation.z = sd * 0.07;
+      if (o.tote && sd > 0) a.add(mesh(box(0.10, 0.26, 0.24), soft(0xcbb996), 0.03, -0.70, 0));
       return a;
     });
     if (o.scale) g.scale.setScalar(o.scale);
     g.userData.legs = legs; g.userData.arms = arms; g.userData.stride = 4.5 / (o.scale || 1); g.userData.swing = 0.5; g.userData.bob = true;
     return g;
   }
-  // A bicycle with its rider: diamond frame, tyres, bars and saddle; the rider leans forward and pedals.
+  // A bicycle with its rider: diamond frame, tyres, bars, lights, rear rack and saddle; varied helmets.
   function cyclist(n, col) {
-    var g = new T.Group(), frame = soft(pick([0x1f6fb2, 0xc0392b, 0x2e8b57, 0x222222, 0xd0d4d8], n.id)), dark = soft(0x1c1c1c), metal = soft(0xa7adb4);
+    var g = new T.Group(), frame = soft(pick([0x1f6fb2, 0xc0392b, 0x2e8b57, 0x222222, 0xd0d4d8, 0x3b4d63], n.id)), dark = soft(0x1c1c1c), metal = soft(0xa7adb4);
     [0.52, -0.52].forEach(function (z) {
       var t = mesh(new T.TorusGeometry(0.31, 0.035, 8, 24), dark, 0, 0.34, z); t.rotation.y = Math.PI / 2; g.add(t);
-      [0, Math.PI / 2].forEach(function (a) { var sp = mesh(box(0.01, 0.6, 0.012), metal, 0, 0.34, z); sp.rotation.x = a; g.add(sp); });
+      [0, Math.PI / 3, Math.PI * 2 / 3].forEach(function (a) { var sp = mesh(box(0.009, 0.58, 0.01), metal, 0, 0.34, z); sp.rotation.x = a; g.add(sp); });
     });
     var rear = V(0, 0.34, 0.52), front = V(0, 0.34, -0.52), bb = V(0, 0.3, 0.05), seat = V(0, 0.85, 0.2), headT = V(0, 0.9, -0.36), headB = V(0, 0.75, -0.4);
     [[bb, seat], [bb, headB], [seat, headT], [bb, rear], [seat, rear], [headB, front], [headB, headT]].forEach(function (q) { g.add(tube(q[0], q[1], 0.022, frame)); });
     g.add(tube(headT, V(0, 1.0, -0.38), 0.018, metal));
     g.add(tube(V(-0.25, 1.0, -0.38), V(0.25, 1.0, -0.38), 0.016, metal));                 // handlebar
     g.add(mesh(box(0.11, 0.04, 0.24), dark, 0, 0.9, 0.22));                                 // saddle
-    // The rider: torso leaning forward from the saddle, arms to the bar, a helmet.
+    // Rear rack + front white LED headlight + rear red taillight.
+    g.add(mesh(box(0.14, 0.025, 0.34), dark, 0, 0.70, 0.54));
+    g.add(mesh(box(0.045, 0.045, 0.04), mat(0xfff6d0, true), 0, 0.94, -0.41));
+    g.add(mesh(box(0.045, 0.04, 0.03), mat(0xff2c24, true), 0, 0.70, 0.72));
+    // The rider: torso leaning forward from the saddle, arms to the bar, varied helmet colour.
     var sh = soft(col), sk = soft(pick(SKIN, n.id)), tr = soft(pick(LEGS, n.id, 2));
+    var helmCol = pick([0x242830, 0xe8ecee, 0xf0c419, 0x264b7a, 0x3c6b58], n.id, 3);
     var body = new T.Group(); body.position.set(0, 0.98, 0.22); body.rotation.x = -0.55; g.add(body);
     var tor = mesh(capsule(0.15, 0.3), sh, 0, 0.3, 0); tor.scale.set(1.1, 1, 0.7); body.add(tor);
     var hd = new T.Group(); hd.position.set(0, 0.62, 0); hd.rotation.x = 0.45; body.add(hd);
     hd.add(mesh(ball(0.1), sk, 0, 0.06, 0));
-    var helm = mesh(new T.SphereGeometry(0.125, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), soft(0xf0c419), 0, 0.08, 0.02); helm.scale.z = 1.2; hd.add(helm);
+    var helm = mesh(new T.SphereGeometry(0.125, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), soft(helmCol), 0, 0.08, 0.02); helm.scale.z = 1.22; hd.add(helm);
     var sx = Math.sin(-0.55), cx = Math.cos(-0.55);
     [-1, 1].forEach(function (sd) {
       var shoulder = V(sd * 0.18, 0.98 + 0.5 * cx, 0.22 + 0.5 * sx), grip = V(sd * 0.23, 1.0, -0.37);
@@ -1702,7 +1882,7 @@
       fig.userData.raise = fig.userData.arms[1];                                            // the arm raised for stop
     } else if (n.kind === "ped" || n.kind === "child" || n.kind === "stroll") {
       var child = n.kind === "child";
-      fig = person({ shirt: col, trousers: pick(LEGS, n.id, 1), skin: pick(SKIN, n.id), hair: pick(HAIR, n.id, 3), scale: child ? 0.62 : 0.94 + (n.id % 3) * 0.03 });
+      fig = person({ id: n.id, shirt: col, trousers: pick(LEGS, n.id, 1), skin: pick(SKIN, n.id), hair: pick(HAIR, n.id, 3), scale: child ? 0.62 : 0.94 + (n.id % 3) * 0.03, bag: !child && (n.id % 4 === 0), tote: !child && (n.id % 4 === 2) });
       if (child) fig.add(mesh(box(0.26, 0.3, 0.12), mat(0xd04a3a), 0, 1.28, 0.16));          // school bag
     } else if (n.kind === "cyclist" || n.kind === "bike") {
       fig = cyclist(n, col);
@@ -1731,18 +1911,25 @@
       };
       if (n.kind === "bus") {
         g.add(mesh(box(Wd, 2.75, L), mat(col), 0, 0.3 + 1.375, 0));
-        g.add(mesh(box(Wd + 0.02, 1.0, L - 2.2), mat(0x303a4a), 0, 2.1, 0.5));          // side windows
-        g.add(mesh(box(Wd - 0.2, 1.3, 0.04), mat(0x303a4a), 0, 2.0, -n.hl - 0.01));      // windscreen
-        g.add(mesh(box(Wd - 0.3, 0.3, 0.04), mat(0xffa61e, true), 0, 2.85, -n.hl - 0.02)); // destination sign
-        g.add(mesh(box(0.04, 2.0, 1.1), mat(0x2a3038), n.hw + 0.01, 1.3, -n.hl + 1.4));   // front door, kerb side
-        g.add(mesh(box(0.04, 2.0, 1.1), mat(0x2a3038), n.hw + 0.01, 1.3, 0.6));            // middle door
-        g.add(mesh(box(Wd - 0.4, 0.15, 0.05), mat(0xd04030, true), 0, 0.9, n.hl + 0.01));
+        g.add(mesh(box(Wd + 0.03, 0.22, L - 0.1), mat(0x1f5ea8), 0, 1.15, 0));               // regional blue livery stripe
+        g.add(mesh(box(Wd + 0.02, 1.05, L - 2.0), paint(0x222c38), 0, 2.12, 0.45));          // glossy side windows
+        g.add(mesh(box(Wd - 0.18, 1.35, 0.05), paint(0x222c38), 0, 2.02, -n.hl - 0.01));     // windscreen
+        g.add(mesh(box(Wd - 0.3, 0.3, 0.05), mat(0xffa61e, true), 0, 2.85, -n.hl - 0.02));   // destination sign
+        g.add(mesh(box(Wd - 0.8, 0.26, 2.8), mat(0xd0d4da), 0, 3.16, 0.6));                  // roof AC unit
+        [-1, 1].forEach(function (sd) { g.add(mesh(box(0.36, 0.18, 0.06), mat(0xfff6d0, true), sd * (n.hw - 0.36), 0.78, -n.hl - 0.02)); });
+        g.add(mesh(box(0.04, 2.0, 1.1), mat(0x2a3038), n.hw + 0.01, 1.3, -n.hl + 1.4));      // front door, kerb side
+        g.add(mesh(box(0.04, 2.0, 1.1), mat(0x2a3038), n.hw + 0.01, 1.3, 0.6));              // middle door
+        [-1, 1].forEach(function (sd) { g.add(mesh(box(0.34, 0.22, 0.06), mat(0xd83228, true), sd * (n.hw - 0.34), 0.92, n.hl + 0.01)); });
+        g.add(mesh(box(0.56, 0.14, 0.04), mat(0xf4f4f0, true), 0, 0.66, n.hl + 0.02));       // rear plate
         wheels([-n.hl + 2.3, n.hl - 3.0], 0.5);
       } else if (n.kind === "truck") {
-        g.add(mesh(box(Wd, 2.5, 2.4), mat(0xeceef0), 0, 1.75, -n.hl + 1.2));
-        g.add(mesh(box(Wd + 0.02, 0.8, 0.1), mat(0x303a4a), 0, 2.3, -n.hl + 0.02));
-        g.add(mesh(box(Wd, 3.2, L - 2.8), mat(0x9aa3b4), 0, 2.2, 1.4));
-        g.add(mesh(box(Wd - 0.4, 0.15, 0.05), mat(0xd04030, true), 0, 0.9, n.hl + 0.01));
+        g.add(mesh(box(Wd, 2.55, 2.45), paint(0xeceef2), 0, 1.75, -n.hl + 1.22));
+        g.add(mesh(box(Wd - 0.16, 0.92, 0.08), paint(0x222c38), 0, 2.35, -n.hl + 0.0));      // cab windscreen
+        g.add(mesh(box(Wd + 0.04, 0.14, 0.32), mat(0x20242a), 0, 2.86, -n.hl - 0.08));       // sun visor
+        g.add(mesh(box(Wd - 0.5, 0.72, 0.06), mat(0x1f242a), 0, 1.22, -n.hl - 0.01));        // Scania/Volvo front grille
+        [-1, 1].forEach(function (sd) { g.add(mesh(box(0.36, 0.16, 0.06), mat(0xfff6d0, true), sd * (n.hw - 0.32), 0.72, -n.hl - 0.02)); });
+        g.add(mesh(box(Wd, 3.25, L - 2.8), mat(0x9aa3b4), 0, 2.22, 1.4));
+        [-1, 1].forEach(function (sd) { g.add(mesh(box(0.38, 0.16, 0.06), mat(0xd83228, true), sd * (n.hw - 0.36), 0.75, n.hl + 0.01)); });
         wheels([-n.hl + 1.3, n.hl - 2.8, n.hl - 1.6], 0.5);
       } else if (n.kind === "tractor") {
         g.add(mesh(box(Wd - 0.6, 1.0, L), mat(0x2f8a3a), 0, 1.0, 0));
@@ -1753,26 +1940,45 @@
         });
       } else {
         var body = n.kind === "amb" ? "#f0e040" : n.kind === "police" ? "#f2f4f6" : col;
-        carBody(g, n, body);
-        [-1, 1].forEach(function (sd) { g.add(mesh(box(0.34, 0.14, 0.05), mat(0xfff6d0, true), sd * (n.hw - 0.28), 0.72, -n.hl - 0.01)); });
-        g.add(mesh(box(Wd - 0.7, 0.12, 0.04), mat(0x1c1f23), 0, 0.5, -n.hl - 0.01));   // grille
-        g.add(mesh(box(Wd - 0.1, 0.16, 0.08), mat(0x2a2d31), 0, 0.36, -n.hl + 0.01));  // bumpers
-        g.add(mesh(box(Wd - 0.1, 0.16, 0.08), mat(0x2a2d31), 0, 0.36, n.hl - 0.01));
-        [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (w) {
-          var wh = mesh(cyl(0.33, 0.33, 0.22, 16), mat(0x1c1c1c), w[0] * (n.hw - 0.08), 0.33, w[1] * (n.hl - 0.8));
-          wh.rotation.z = Math.PI / 2; g.add(wh);
-          var rim = mesh(cyl(0.19, 0.19, 0.24, 12), mat(0xb8bec6), w[0] * (n.hw - 0.08), 0.33, w[1] * (n.hl - 0.8));
-          rim.rotation.z = Math.PI / 2; g.add(rim);
+        var cStyle = n.kind === "police" ? "kombi" : n.kind === "amb" ? "suv" : ["sedan", "kombi", "suv"][(n.id || 0) % 3];
+        var yOff = cStyle === "suv" ? 0.08 : 0;
+        carBody(g, n, body, cStyle);
+        // Sculpted twin LED headlights + front grille with chrome trim + Swedish [S] license plates.
+        [-1, 1].forEach(function (sd) {
+          g.add(mesh(box(0.38, 0.14, 0.05), mat(0x1a1e24), sd * (n.hw - 0.30), 0.71 + yOff, -n.hl - 0.005));
+          g.add(mesh(box(0.32, 0.09, 0.06), mat(0xfff8dc, true), sd * (n.hw - 0.30), 0.72 + yOff, -n.hl - 0.015));
         });
-        g.userData.brake = new T.MeshBasicMaterial({ color: 0x7a2018 });
-        g.add(mesh(box(Wd - 0.3, 0.12, 0.05), g.userData.brake, 0, 0.75, n.hl + 0.01));   // rear lights, bright when braking
+        g.add(mesh(box(Wd - 0.78, 0.20, 0.05), mat(0x181c20), 0, 0.56 + yOff, -n.hl - 0.01));     // grille
+        g.add(mesh(box(Wd - 0.84, 0.035, 0.06), mat(0xc4ccd4), 0, 0.62 + yOff, -n.hl - 0.015));    // chrome grille bar
+        g.add(mesh(box(Wd - 0.08, 0.17, 0.10), mat(0x24282e), 0, 0.36 + yOff * 0.5, -n.hl + 0.01));
+        g.add(mesh(box(Wd - 0.08, 0.17, 0.10), mat(0x24282e), 0, 0.36 + yOff * 0.5, n.hl - 0.01));
+        // Swedish white license plates with blue EU strip (front and rear), cleanly proud of the bumper.
+        [-1, 1].forEach(function (end) {
+          var pz = end * (n.hl + 0.055);
+          g.add(mesh(box(0.46, 0.11, 0.015), mat(0xf4f4f0, true), 0, 0.43 + yOff * 0.5, pz));
+          g.add(mesh(box(0.06, 0.11, 0.01), mat(0x1b4fb0, true), -0.20 * end, 0.43 + yOff * 0.5, pz + end * 0.008));
+        });
+        // Deeper wheels with metallic alloy hubs & bright center caps.
+        var wr = cStyle === "suv" ? 0.36 : 0.33;
+        [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (w) {
+          var wx = w[0] * (n.hw - 0.08), wz = w[1] * (n.hl - 0.8);
+          var wh = mesh(cyl(wr, wr, 0.24, 18), mat(0x1a1c20), wx, wr, wz); wh.rotation.z = Math.PI / 2; g.add(wh);
+          var rim = mesh(cyl(wr * 0.62, wr * 0.62, 0.255, 14), mat(0xc2c8d0), wx, wr, wz); rim.rotation.z = Math.PI / 2; g.add(rim);
+          var cap = mesh(cyl(wr * 0.22, wr * 0.22, 0.27, 10), mat(0x30363e), wx, wr, wz); cap.rotation.z = Math.PI / 2; g.add(cap);
+        });
+        // Sculpted twin rear taillights (brighten on braking) + subtle white reverse lenses.
+        g.userData.brake = new T.MeshBasicMaterial({ color: 0x8a1e18 });
+        [-1, 1].forEach(function (sd) {
+          g.add(mesh(box(0.46, 0.14, 0.055), g.userData.brake, sd * (n.hw - 0.32), 0.77 + yOff, n.hl + 0.01));
+          g.add(mesh(box(0.14, 0.045, 0.06), mat(0xdce2e8), sd * (n.hw - 0.44), 0.73 + yOff, n.hl + 0.014));
+        });
         if (n.kind === "police") {
           g.add(mesh(box(Wd + 0.02, 0.22, L - 0.6), mat(0x1d4fa8), 0, 0.68, 0));
           g.add(mesh(box(Wd + 0.02, 0.1, L - 0.6), mat(0xf8c628), 0, 0.84, 0));
         }
         if (n.kind === "amb" || n.kind === "police") {
-          g.userData.siren = [mesh(box(0.35, 0.18, 0.25), new T.MeshBasicMaterial({ color: 0x4aa0ff }), -0.35, 1.65, -0.3),
-                              mesh(box(0.35, 0.18, 0.25), new T.MeshBasicMaterial({ color: 0x4aa0ff }), 0.35, 1.65, -0.3)];
+          g.userData.siren = [mesh(box(0.35, 0.18, 0.25), new T.MeshBasicMaterial({ color: 0x4aa0ff }), -0.35, 1.65 + yOff, -0.3),
+                              mesh(box(0.35, 0.18, 0.25), new T.MeshBasicMaterial({ color: 0x4aa0ff }), 0.35, 1.65 + yOff, -0.3)];
           g.userData.siren.forEach(function (o) { g.add(o); });
         }
       }
@@ -1787,12 +1993,13 @@
     scene.add(g);
     return g;
   }
-  // A car body seen from the side, pushed out across the width with rounded edges: bonnet, glass
-  // all round (windscreen, side and rear windows) under a roof in the body colour, and door mirrors.
-  var paints = {}, carGeos = {};
-  function paint(c) { return paints[c] || (paints[c] = keep(new T.MeshPhongMaterial({ color: c, specular: 0x666666, shininess: 70 }))); }
-  function carBody(g, n, col) {
-    var hl = n.hl - 0.06, hw = n.hw - 0.06, k = hl + "," + hw;
+  // Three Swedish passenger-car silhouettes (sedan, kombi/station wagon, SUV) with glossy tinted glass,
+  // roof rails, pillars, door handles and colour-matched door mirrors.
+  var paints = {}, carGeos = {}, carGlassMat = null;
+  function paint(c) { return paints[c] || (paints[c] = keep(new T.MeshPhongMaterial({ color: c, specular: 0x808892, shininess: 85 }))); }
+  function carBody(g, n, col, style) {
+    style = style || "sedan";
+    var hl = n.hl - 0.06, hw = n.hw - 0.06, k = style + ":" + hl + "," + hw;
     if (!carGeos[k]) {
       var ext = function (pts, depth, bev) {
         var sh = new T.Shape(); sh.moveTo(pts[0][0], pts[0][1]);
@@ -1801,19 +2008,34 @@
         geo.translate(0, 0, -depth / 2); return keep(geo);
       };
       // Shape x is -z (the car's front is at z = -hl): a quarter turn about y puts the push across the width.
-      var lo = 0.3, belt = 0.98, roof = 1.42, f = hl, r = -hl;
+      var suv = style === "suv", kombi = style === "kombi";
+      var lo = suv ? 0.38 : 0.30, belt = suv ? 1.06 : 0.98, roof = suv ? 1.60 : 1.43, f = hl, r = -hl;
+      var rGlass = kombi ? r + 0.34 : suv ? r + 0.42 : r + 1.12;
+      var rDeck = kombi ? r + 0.14 : suv ? r + 0.20 : r + 0.52;
       carGeos[k] = {
-        body: ext([[f, lo], [f, 0.74], [f - 0.2, 0.86], [f - 1.15, belt], [r + 0.5, belt + 0.02], [r, 0.9], [r, lo]], hw * 2 - 0.08, 0.06),
-        glass: ext([[f - 1.1, belt], [f - 1.85, roof - 0.02], [r + 1.15, roof - 0.02], [r + 0.55, belt]], hw * 2 - 0.26, 0.04),
-        roof: ext([[f - 1.83, roof - 0.04], [r + 1.17, roof - 0.04], [r + 1.2, roof + 0.02], [f - 1.86, roof + 0.02]], hw * 2 - 0.24, 0.03)
+        body: ext([[f, lo], [f, suv ? 0.84 : 0.74], [f - 0.22, suv ? 0.98 : 0.87], [f - 1.15, belt], [rDeck, belt + 0.02], [r, suv ? 1.0 : 0.90], [r, lo]], hw * 2 - 0.08, 0.06),
+        glass: ext([[f - 1.10, belt], [f - 1.82, roof - 0.02], [rGlass, roof - 0.02], [rDeck + 0.04, belt]], hw * 2 - 0.26, 0.04),
+        roof: ext([[f - 1.80, roof - 0.04], [rGlass + 0.02, roof - 0.04], [rGlass + 0.05, roof + 0.02], [f - 1.84, roof + 0.02]], hw * 2 - 0.24, 0.03)
       };
     }
-    var G3 = carGeos[k], glass = paint(0x26303c);
-    [[G3.body, paint(col)], [G3.glass, glass], [G3.roof, paint(col)]].forEach(function (q) {
+    if (!carGlassMat) carGlassMat = keep(new T.MeshPhongMaterial({ color: 0x1d2936, specular: 0x9ab8d4, shininess: 115 }));
+    var G3 = carGeos[k], pMat = paint(col), suv = style === "suv", kombi = style === "kombi";
+    [[G3.body, pMat], [G3.glass, carGlassMat], [G3.roof, pMat]].forEach(function (q) {
       var m = new T.Mesh(q[0], q[1]); m.rotation.y = Math.PI / 2; g.add(m);
     });
-    g.add(mesh(box(n.hw * 2 - 0.14, 0.42, 0.1), paint(col), 0, 1.2, 0.1));            // middle pillar
-    [-1, 1].forEach(function (sd) { g.add(mesh(box(0.16, 0.1, 0.12), paint(col), sd * (n.hw + 0.05), 1.0, -hl + 1.25)); });   // door mirrors
+    var pilY = suv ? 1.32 : 1.20;
+    g.add(mesh(box(n.hw * 2 - 0.14, 0.46, 0.10), pMat, 0, pilY, 0.10));                        // B-pillar
+    if (kombi || suv) {
+      g.add(mesh(box(n.hw * 2 - 0.14, 0.46, 0.10), pMat, 0, pilY, n.hl - 1.05));               // C-pillar
+      [-1, 1].forEach(function (sd) {
+        g.add(mesh(box(0.04, 0.045, 2.0), mat(0xa8b0b8), sd * (n.hw - 0.26), suv ? 1.65 : 1.48, 0.35));   // roof rails
+      });
+    }
+    if (suv) g.add(mesh(box(n.hw * 2 - 0.02, 0.14, n.hl * 1.92), mat(0x22262b), 0, 0.38, 0)); // SUV lower cladding
+    [-1, 1].forEach(function (sd) {
+      g.add(mesh(box(0.16, 0.10, 0.12), pMat, sd * (n.hw + 0.05), suv ? 1.08 : 1.0, -hl + 1.25));   // door mirrors
+      g.add(mesh(box(0.03, 0.035, 0.14), mat(0x262a30), sd * (n.hw - 0.01), suv ? 0.94 : 0.86, 0.0)); // door handles
+    });
   }
   function updateNpcs(api, G, dt) {
     var seen = {};
@@ -1862,20 +2084,20 @@
   // All three follow the car; they are drawn past the fog, so they keep their colour.
   var skyDome, clouds, forest;
   function buildSkyline() {
-    var geo = new T.SphereGeometry(420, 24, 12), col = [], pos = geo.attributes.position;
+    var geo = new T.SphereGeometry(420, 32, 24), col = [], pos = geo.attributes.position;
     for (var i = 0; i < pos.count; i++) col.push(0, 0, 0);
     geo.setAttribute("color", new T.Float32BufferAttribute(col, 3));
     skyDome = new T.Mesh(geo, new T.MeshBasicMaterial({ vertexColors: true, side: T.BackSide, fog: false, depthWrite: false }));
     skyDome.renderOrder = -2; scene.add(skyDome);
     clouds = new T.Group();
-    var r = Math.random, cm = new T.MeshLambertMaterial({ color: 0xffffff, emissive: 0x8c939b, fog: false, flatShading: true });   // lit from within, or the green ground light tints their undersides
+    var r = Math.random, cm = new T.MeshLambertMaterial({ color: 0xffffff, emissive: 0x9aa4ae, fog: false });
     for (var c = 0; c < 14; c++) {
       var cl = new T.Group(), a = r() * Math.PI * 2, dist = 160 + r() * 160;
-      for (var k = 0; k < 4; k++) {
-        var puff = new T.Mesh(new T.IcosahedronGeometry(8 + r() * 8, 0), cm);
-        puff.position.set(k * 9 - 13 + r() * 4, r() * 3, r() * 6); puff.scale.y = 0.5; cl.add(puff);
+      for (var k = 0; k < 5; k++) {
+        var puff = new T.Mesh(new T.IcosahedronGeometry(7 + r() * 8, 1), cm);
+        puff.position.set(k * 8 - 16 + r() * 4, r() * 3.5, r() * 7); puff.scale.set(1.15, 0.46, 0.9); cl.add(puff);
       }
-      cl.position.set(Math.cos(a) * dist, 70 + r() * 40, Math.sin(a) * dist); cl.rotation.y = r() * 3;
+      cl.position.set(Math.cos(a) * dist, 72 + r() * 38, Math.sin(a) * dist); cl.rotation.y = r() * 3;
       clouds.add(cl);
     }
     scene.add(clouds);
@@ -1891,11 +2113,11 @@
   }
   function paintSky(snow, dark) {
     var geo = skyDome.geometry, pos = geo.attributes.position, col = geo.attributes.color;
-    var top = new T.Color(dark ? 0x03050c : snow ? 0xb8c2ca : 0x5d97d6), mid = new T.Color(dark ? 0x081022 : snow ? 0xd9dee2 : 0xa9cbea),
-      low = new T.Color(dark ? 0x0b1222 : snow ? 0xd9dee2 : 0xc4dbec), c = new T.Color();
+    var top = new T.Color(dark ? 0x03050c : snow ? 0xb4c0c9 : 0x4e8ad0), mid = new T.Color(dark ? 0x081022 : snow ? 0xd2d9df : 0x90c0e8),
+      low = new T.Color(dark ? 0x0b1222 : snow ? 0xd9dee2 : 0xc8dfee), c = new T.Color();
     for (var i = 0; i < pos.count; i++) {
-      var y = pos.getY(i) / 420;
-      if (y > 0.25) c.copy(mid).lerp(top, Math.min(1, (y - 0.25) / 0.6)); else c.copy(low).lerp(mid, Math.max(0, y / 0.25));
+      var y = Math.max(0, pos.getY(i) / 420), f = Math.pow(y, 0.55);
+      if (f > 0.42) c.copy(mid).lerp(top, Math.min(1, (f - 0.42) / 0.58)); else c.copy(low).lerp(mid, f / 0.42);
       col.setXYZ(i, c.r, c.g, c.b);
     }
     col.needsUpdate = true;
