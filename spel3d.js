@@ -1341,7 +1341,7 @@
     var A = api.mapArea(), p = G.p;
     if (!A) return;
     var piecesChanged = G.course.pieces.length !== mapPieces;
-    if (!piecesChanged && G.t - mapT < 0.5 && G.t >= mapT) return;
+    if (!piecesChanged && G.t - mapT < 0.15 && G.t >= mapT) return;
     mapT = G.t;
     mapPieces = G.course.pieces.length;
     G3 = G;

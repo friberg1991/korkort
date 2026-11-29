@@ -264,7 +264,7 @@
     for (var gx = gx0; gx <= gx1; gx++) for (var gy = gy0; gy <= gy1; gy++) (A.grid[gx + "," + gy] || []).forEach(function (h) { if (all || !h.hide) out.push(h); });
     return out;
   }
-  function mapRoadWidth(e) { return e.w || (e.w = window.RIKTIG.width(e)); }
+  function mapRoadWidth(e) { return e.w || (e.w = Math.round(Math.max(5.6, Math.min(9, window.RIKTIG.width(e))) * 10) / 10); }
   // A road piece's edges across it, the car's lane middle at 0: 1.75 and -5.25 on the game's own 7 m
   // roads; a real street (st.eR, st.eL from its width and lanes on the map) keeps the lanes and moves the edges.
   // The ground's height under game metres (x, y) on a real map with hills (0 elsewhere), and the
@@ -314,11 +314,11 @@
     }
     return inside;
   }
-  function hideMapHouses(A, pts, margin) {
-    var m = margin != null ? margin : 3.3;
+  function hideMapHouses(A, pts, margin, treeMargin) {
+    var m = margin != null ? margin : 2.2, tm = treeMargin != null ? treeMargin : 1.0;
     pts.forEach(function (q) {
       mapHousesNear(A, q.x, q.y, 60).forEach(function (h) { if (!h.hide && nearHouse(h, q, m)) { h.hide = true; A.hideVer = (A.hideVer || 0) + 1; } });
-      mapTreesNear(A, q.x, q.y, 10).forEach(function (t) { if (!t.hide && Math.hypot(t.x - q.x, t.y - q.y) < t.r + 3.0) t.hide = true; });
+      mapTreesNear(A, q.x, q.y, 8).forEach(function (t) { if (!t.hide && Math.hypot(t.x - q.x, t.y - q.y) < t.r * 0.45 + tm) t.hide = true; });
     });
   }
   // Street segments by 60 m square, for asking quickly whether a spot is on a street.
@@ -585,12 +585,14 @@
       return o;
     });
     var busy = function (u, w) { return out.some(function (d) { return d.t === "house" && u > d.u - 3 && u < d.u + d.dep + 3 && w > d.w - 3 && w < d.w + d.len + 3; }); };
-    var n = pc.env === "stad" ? (out.length > 2 ? 0 : pc.len / 30) : pc.len / 10;
-    for (var i = 0; i < n; i++) {
-      var side = r() < 0.5 ? 1 : -1, w = 6 + r() * (pc.len - 12), u = side > 0 ? 7 + r() * 22 : -11 - r() * 22;
-      var tq = MA ? pc.at(u, w) : null;
-      if (tq && mapHousesNear(MA, tq.x, tq.y, 12).some(function (h) { return nearHouse(h, tq, 3); })) continue;
-      if (!busy(u, w)) out.push({ t: "tree", u: u, w: w, r: 1.6 + r() * 1.8 });
+    // On a real map, all trees come deterministically from the 500 m tiled map layer (cellTrees/forestTrees),
+    // so never spawn extra per-piece trees here that would pop in when crossing a junction.
+    if (!MA) {
+      var n = pc.env === "stad" ? (out.length > 2 ? 0 : pc.len / 30) : pc.len / 10;
+      for (var i = 0; i < n; i++) {
+        var side = r() < 0.5 ? 1 : -1, w = 6 + r() * (pc.len - 12), u = side > 0 ? 7 + r() * 22 : -11 - r() * 22;
+        if (!busy(u, w)) out.push({ t: "tree", u: u, w: w, r: 1.6 + r() * 1.8 });
+      }
     }
     // Nothing may stand on another road: real junctions are drawn with straight arms, so a house
     // beside one real street can land on another street's arm, or on a house already there.
@@ -618,8 +620,8 @@
       }
     });
     if (MA) {
-      hideMapHouses(MA, roadEdges, 1.35);
-      hideMapHouses(MA, mine, 2.4);
+      hideMapHouses(MA, roadEdges, 0.85, 0.25);
+      hideMapHouses(MA, mine, 1.85, 1.15);
     }
     pc.course.pieces.forEach(function (q) {
       if (q === pc || !q._decor) return;
@@ -663,13 +665,15 @@
     var out = [], t, r;
     if (q.kind === "road" || q.kind === "mv") for (t = 0; t <= q.len; t += 3) out.push(q.at(-1.75, t));
     else if (q.kind === "junction") {
+      var jArm = q.st.real ? 4 : ARM;
       (q.st.jx ? [270].concat(q.st.jx.arms.map(function (a) { return a.a; })) : [270, 0, 90, 180]).forEach(function (al) {
         if (!q.st.jx && al !== 270 && !q.arms[al]) return;
-        for (r = 0; r <= JH + (al === 270 ? 0 : ARM); r += 3) out.push(toG(q.C, Math.cos(al * DEG) * r, Math.sin(al * DEG) * r));
+        for (r = 0; r <= JH + (al === 270 ? 0 : jArm); r += 3) out.push(toG(q.C, Math.cos(al * DEG) * r, Math.sin(al * DEG) * r));
       });
     } else if (q.kind === "round") {
+      var rArm = q.st.real ? 2 : ARM;
       q.armList.concat([270]).forEach(function (al) {
-        for (r = 0; r <= q.g.arm + (al === 270 ? 0 : ARM); r += 3) out.push(toG(q.C, Math.cos(al * DEG) * r, Math.sin(al * DEG) * r));
+        for (r = 0; r <= q.g.arm + (al === 270 ? 0 : rArm); r += 3) out.push(toG(q.C, Math.cos(al * DEG) * r, Math.sin(al * DEG) * r));
       });
       for (r = 0; r < 36; r++) out.push(toG(q.C, Math.cos(r * 10 * DEG) * q.g.outer, Math.sin(r * 10 * DEG) * q.g.outer));
     }
@@ -863,7 +867,11 @@
     document.getElementById("mini").hidden = !L.real; miniSize();
     document.getElementById("osm").hidden = !L.real || !document.getElementById("mini").hidden;
     gameEl.classList.toggle("withMini", !!L.real);
-    if (L.real && realArea && realArea.grid) { Object.keys(realArea.grid).forEach(function (k) { realArea.grid[k].forEach(function (h) { h.hide = false; }); }); realArea.hideVer = 0; }
+    if (L.real && realArea && realArea.grid) {
+      Object.keys(realArea.grid).forEach(function (k) { realArea.grid[k].forEach(function (h) { h.hide = false; }); });
+      if (realArea.trees) Object.keys(realArea.trees).forEach(function (k) { realArea.trees[k].forEach(function (t) { t.hide = false; }); });
+      realArea.hideVer = 0;
+    }
     document.getElementById("gps").hidden = !G.gps;
     document.getElementById("navHint").hidden = true;
     document.getElementById("street").hidden = true;
@@ -1497,11 +1505,13 @@
     if (pend && pend.kind === "junction") manualJunction(pend);
     else if (pend && pend.kind === "round") manualRound(pend);
     if (G.crashed) return;
-    // On a real map, if the car is far from the planned course but driving on real asphalt, resync smoothly.
+    // On a real map, if the car is truly far from the planned course (outside an active junction/roundabout)
+    // but driving on real asphalt, resync smoothly without wiping nearby streets prematurely.
     var MA = mapArea();
     if (MA) {
       var qNow = G.course.poseAt(p.s);
-      if (Math.hypot(p.x - qNow.x, p.y - qNow.y) > 36 && onRealAsphalt(MA, p.x, p.y, 1.5) && resyncRealCourse(MA)) return;
+      var inActivePend = pend && pend.entered && Math.hypot(p.x - pend.C.x, p.y - pend.C.y) < 48;
+      if (!inActivePend && Math.hypot(p.x - qNow.x, p.y - qNow.y) > 55 && onRealAsphalt(MA, p.x, p.y, 1.5) && resyncRealCourse(MA)) return;
     }
     var pc = curPiece();
     if (pc.kind === "round" && !(pc.st.real && pc.st.turn) && Math.hypot(p.x - pc.C.x, p.y - pc.C.y) < pc.g.island + 0.45) crash("Du körde upp på mitten av cirkulationsplatsen!", "island:" + pc.index);
