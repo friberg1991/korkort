@@ -661,7 +661,7 @@
   }
   // Live infotainment screen in the centre stack: synced 1:1 with the green GPS card whenever GPS is active.
   function drawInfoScreen(G, pc) {
-    var street = G.street || (pc.st && pc.st.street) || G.lesson.name || "Övningskörning";
+    var street = (typeof G.street === "string" && G.street) || (pc.st && typeof pc.st.street === "string" && pc.st.street) || G.lesson.name || "Övningskörning";
     var hud = G.gps && G.gpsHud ? G.gpsHud : null;
     var pend = G.course.pending, arr = "↑", sub = "Följ vägen", line2 = street;
     if (hud) {
@@ -700,9 +700,9 @@
     x.fillStyle = "#06221b"; x.font = "900 30px system-ui, sans-serif"; x.textAlign = "center";
     x.fillText(arr, 45, 83);
     x.fillStyle = "#f2f5f8"; x.font = "700 20px system-ui, sans-serif"; x.textAlign = "left";
-    x.fillText(sub.slice(0, 22), 88, 73);
+    x.fillText(String(sub), 88, 73, 218);
     x.fillStyle = "#8ea6b8"; x.font = "600 15px system-ui, sans-serif";
-    x.fillText(line2.slice(0, 26), 88, 101);
+    x.fillText(String(line2), 88, 101, 218);
     x.fillStyle = "#1d384c"; x.fillRect(16, 132, W - 32, 42);
     x.fillStyle = "#0cd29d"; x.fillRect(26, 150, W - 52, 6);
     infoTex.needsUpdate = true;
@@ -2111,18 +2111,18 @@
     scene.add(forest);
     paintSky(false);
   }
-  function paintSky(snow, dark) {
+  function paintSky(snow, dark, rain) {
     var geo = skyDome.geometry, pos = geo.attributes.position, col = geo.attributes.color;
-    var top = new T.Color(dark ? 0x03050c : snow ? 0xb4c0c9 : 0x4e8ad0), mid = new T.Color(dark ? 0x081022 : snow ? 0xd2d9df : 0x90c0e8),
-      low = new T.Color(dark ? 0x0b1222 : snow ? 0xd9dee2 : 0xc8dfee), c = new T.Color();
+    var top = new T.Color(dark ? 0x03050c : rain ? 0x6c7983 : snow ? 0xb4c0c9 : 0x4e8ad0), mid = new T.Color(dark ? 0x081022 : rain ? 0x87939c : snow ? 0xd2d9df : 0x90c0e8),
+      low = new T.Color(dark ? 0x0b1222 : rain ? 0x9aa5ae : snow ? 0xd9dee2 : 0xc8dfee), c = new T.Color();
     for (var i = 0; i < pos.count; i++) {
       var y = Math.max(0, pos.getY(i) / 420), f = Math.pow(y, 0.55);
       if (f > 0.42) c.copy(mid).lerp(top, Math.min(1, (f - 0.42) / 0.58)); else c.copy(low).lerp(mid, f / 0.42);
       col.setXYZ(i, c.r, c.g, c.b);
     }
     col.needsUpdate = true;
-    clouds.visible = !snow && !dark;
-    forest.children[0].material.color.setHex(dark ? 0x05080a : snow ? 0xaab4b8 : 0x5f7f6a);
+    clouds.visible = !snow && !dark && !rain;
+    forest.children[0].material.color.setHex(dark ? 0x05080a : rain ? 0x7f8a86 : snow ? 0xaab4b8 : 0x5f7f6a);
   }
   function shadow(w, l) {
     var m = new T.Mesh(new T.PlaneGeometry(w, l), shadowMat);
@@ -2138,9 +2138,8 @@
     scene.background.setHex(sky); scene.fog.color.setHex(sky);
     scene.fog.near = night ? 20 : rainy ? 22 : snowy ? 25 : 55; scene.fog.far = night ? 110 : rainy ? 90 : snowy ? 95 : 135;
     baseFog = [scene.fog.near, scene.fog.far];
-    grass.material.color.setHex(snowy ? 0xe6ebee : 0x709c54);
-    paintSky(snowy, night);
-    if (rainy) { clouds.visible = false; forest.children[0].material.color.setHex(0x7f8a86); }
+    grass.material.color.setHex(night ? 0x263822 : snowy ? 0xe6ebee : 0x709c54);
+    paintSky(snowy, night, rainy);
     if (flakes) { scene.remove(flakes); flakes.geometry.dispose(); flakes.material.dispose(); flakes = null; }
     if (snowy && w !== "ice" || rainy) {
       var n = rainy ? 2400 : 1600, pos = new Float32Array(n * 3);

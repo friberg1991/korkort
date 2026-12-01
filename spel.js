@@ -692,6 +692,7 @@
         var w = margin;
         while (w < pc.len - margin - 8) {
           var len = 10 + r() * 12; if (w + len > pc.len - margin) break;
+          if (pc.st.tram && w < pc.st.tram.s + 8 && w + len > pc.st.tram.s - 8) { w = pc.st.tram.s + 9; continue; }
           var dep = 8 + r() * 6, off = (side > 0 ? 1.75 + 2.6 + (pc.parking ? 2.5 : 0) : 5.25 + 2.6) + 1.5 + r() * 2;
           out.push({ t: "house", u: side > 0 ? off : -off - dep, w: w, len: len, dep: dep, c: COL.houses[Math.floor(r() * COL.houses.length)], roof: COL.roofs[Math.floor(r() * COL.roofs.length)] });
           w += len + 2 + r() * 6;
@@ -815,14 +816,14 @@
   }
   function saveStore() { try { localStorage.setItem("korkort-spel", JSON.stringify(store)); } catch (e) { /* private mode */ } }
 
-  var G_NIGHT = false;
+  var G_NIGHT = false, G_SNOW = false, painting3d = false;
   var BASE_COL = { grass: COL.grass, grassDark: COL.grassDark, walk: COL.walk, tree: COL.tree, treeLight: COL.treeLight, asph: COL.asph };
   function setWeather(w) {
     var snow = w === "snow" || w === "ice";
-    G_NIGHT = w === "night";
+    G_NIGHT = w === "night"; G_SNOW = snow;
     COL.grass = snow ? "#e6ebee" : BASE_COL.grass; COL.grassDark = snow ? "#d5dce0" : BASE_COL.grassDark;
     COL.walk = snow ? "#dfe3e6" : BASE_COL.walk; COL.treeLight = snow ? "#f2f5f7" : BASE_COL.treeLight;
-    COL.tree = snow ? "#3b5a40" : BASE_COL.tree; COL.asph = snow ? "#5d6268" : BASE_COL.asph;
+    COL.tree = snow ? "#3b5a40" : BASE_COL.tree; COL.asph = w === "ice" ? "#687886" : snow ? "#5d6268" : BASE_COL.asph;
   }
   function applyCalm() { document.body.classList.toggle("calm", !!store.calm); }
   applyCalm();
@@ -875,6 +876,7 @@
     document.getElementById("gps").hidden = !G.gps;
     document.getElementById("navHint").hidden = true;
     document.getElementById("street").hidden = true;
+    sayText.textContent = ""; sayEl.className = "";
     show("game");
     ensureAudio();
     lastFrame = performance.now();
@@ -1225,9 +1227,9 @@
     function checkPt(ox, oy, hw, hl) {
       var dx = ox - p.x, dy = oy - p.y;
       var behind = -(dx * fx + dy * fy) - CAR.hl - hl;
-      if (behind < -0.5 || behind > 6.5) return;
+      if (behind < -1.4 || behind > 6.5) return;
       var side = dx * rx + dy * ry;
-      if (Math.abs(side) > CAR.hw + hw + 0.85) return;
+      if (Math.abs(side) > CAR.hw + hw + 1.1) return;
       var d = Math.max(0.05, behind);
       if (d < res.d) res.d = d;
       if (side - hw < -0.45 && d < res.L) res.L = d;
@@ -1811,7 +1813,7 @@
       G.npcs.push(new Walker({ kind: "child", s: pc.s0 + st.child.s, u: 3.4, vu: -1.7, owner: pc, trigger: 0, color: "#f18f01" }));
     }
     signRoad(pc, dt, t);
-    if (st.finish && t > pc.len - 45 && t <= pc.len + 30) {
+    if (st.finish && t > 12 && t <= pc.len + 30) {
       if (p.v < 0.3 && G.finishT < 0) G.finishT = G.t;
       if (t > pc.len - 3) { p.v = 0; if (G.finishT < 0) G.finishT = G.t; }
     }
@@ -1901,7 +1903,7 @@
     }
     if (st.park && !pc.parkDone && t > pc.len - 4) { pc.parkDone = true; fault("park:" + pc.index, "Vi missade parkeringen. Stanna där skylten P står.", false); G.finishT = G.t + 1; }
     // People walking in a gångfartsområde.
-    if (st.street && !pc.streetOn && t > -120) {
+    if (typeof st.street === "number" && !pc.streetOn && t > -120) {
       pc.streetOn = true;
       for (var i = 0; i < st.street; i++) {
         var wk = new Walker({ kind: "stroll", s: pc.s0 + 20 + i * (pc.len - 40) / st.street, u: i % 2 ? -4.4 : 1.45, vs: (i % 3 ? 1 : -1) * 1.1 });
@@ -2493,8 +2495,8 @@
     if (n.kind === "moose" || n.kind === "child") {
       if (!n.done && (n.vu < 0 ? n.u < -9 : n.u > 4)) {
         n.done = true;
-        if (n.kind === "moose") praise("Bra reagerat! Älgen kom över vägen.");
-        else praise("Bra! Barn kan springa ut mellan parkerade bilar.");
+        if (n.kind === "moose" && !G.faults.some(function (f) { return f.kind === "crash" && /älg/i.test(f.text); })) praise("Bra reagerat! Älgen kom över vägen.");
+        else if (n.kind === "child" && !G.faults.some(function (f) { return f.kind === "crash" && /barn/i.test(f.text); })) praise("Bra! Barn kan springa ut mellan parkerade bilar.");
       }
     }
     if (n.u < -14 || n.u > 18) n.gone = true;
@@ -2669,7 +2671,7 @@
       rect("#a19f97", e[0], e[1], b[0], b[1]);
     });
     if (pc.kind === "mv") {
-      pc.decor.forEach(function (d) { disc(COL.tree, d.u, -d.w, d.r); disc(COL.treeLight, d.u - d.r * 0.25, -d.w - d.r * 0.25, d.r * 0.55); });
+      if (!painting3d) pc.decor.forEach(function (d) { disc(COL.tree, d.u, -d.w, d.r); disc(COL.treeLight, d.u - d.r * 0.25, -d.w - d.r * 0.25, d.r * 0.55); });
     } else if (pc.env === "stad") {
       var pr = pc.parking ? 2.5 : 0, er = eR(pc), el = eL(pc);
       if (!st.noWalk) { rect(COL.walk, er + pr, er + pr + 2.6, 0, L); rect(COL.walk, el - 2.6, el, 0, L); }
@@ -2678,27 +2680,28 @@
         if (d.t !== "house" || d.gone) return;
         drawHouse(d.u, -d.w - d.len, d.dep, d.len, d.c, d.roof, d.u * 3 + d.w);
       });
-      pc.decor.forEach(function (d) { if (d.t === "tree") { disc(COL.tree, d.u, -d.w, d.r); disc(COL.treeLight, d.u - d.r * 0.25, -d.w - d.r * 0.25, d.r * 0.55); } });
+      if (!painting3d) pc.decor.forEach(function (d) { if (d.t === "tree") { disc(COL.tree, d.u, -d.w, d.r); disc(COL.treeLight, d.u - d.r * 0.25, -d.w - d.r * 0.25, d.r * 0.55); } });
     } else {
       pc.decor.forEach(function (d) {
-        if (d.t === "field") { ctx.fillStyle = "#8fae5c"; ctx.fillRect(d.u, -d.w - d.len, d.dep, d.len);
+        if (d.t === "field") { ctx.fillStyle = G_SNOW ? "#dce3e8" : "#8fae5c"; ctx.fillRect(d.u, -d.w - d.len, d.dep, d.len);
           ctx.fillStyle = "rgba(0,0,0,0.06)"; for (var k = 1; k < d.dep; k += 2.2) ctx.fillRect(d.u + k, -d.w - d.len, 0.6, d.len); }
       });
-      pc.decor.forEach(function (d) { if (d.t === "tree") { disc("rgba(0,0,0,0.18)", d.u + 0.5, -d.w + 0.7, d.r); disc(COL.tree, d.u, -d.w, d.r); disc(COL.treeLight, d.u - d.r * 0.25, -d.w - d.r * 0.25, d.r * 0.55); } });
+      if (!painting3d) pc.decor.forEach(function (d) { if (d.t === "tree") { disc("rgba(0,0,0,0.18)", d.u + 0.5, -d.w + 0.7, d.r); disc(COL.tree, d.u, -d.w, d.r); disc(COL.treeLight, d.u - d.r * 0.25, -d.w - d.r * 0.25, d.r * 0.55); } });
     }
   }
   function drawRoadAsphalt(pc) { inFrame(pc, drawRoadAsphaltL); }
   function drawRoadAsphaltL(pc) {
     var L = pc.len, st = pc.st;
     if (pc.kind === "mv") {
-      rect("#8c8a82", -6.2, 4.5, 0, L);
-      rect(COL.asph, -6.0, 4.3, 0, L);
-      rect(COL.grassDark, -10.5, -6.2, 0, L);
-      rect("#8c8a82", -21.5, -10.5, 0, L);
-      rect(COL.asph, -21.3, -10.7, 0, L);
+      var mvEnd = st.dec ? L + 140 : L;
+      rect("#8c8a82", -6.2, 4.5, 0, mvEnd);
+      rect(COL.asph, -6.0, 4.3, 0, mvEnd);
+      rect(COL.grassDark, -10.5, -6.2, 0, mvEnd);
+      rect("#8c8a82", -21.5, -10.5, 0, mvEnd);
+      rect(COL.asph, -21.3, -10.7, 0, mvEnd);
       if (st.acc) { rect(COL.asph, 4.3, 5.25, 0, st.acc); taper(5.25, st.acc, st.acc + 40, 4.3); }
-      if (st.dec) { taper2(4.3, st.dec[0] - 50, st.dec[0], 5.25); rect(COL.asph, 4.3, 5.25, st.dec[0], L);
-        // the ramp bends off to the right at the end
+      if (st.dec) { taper2(4.3, st.dec[0] - 50, st.dec[0], 5.25); rect(COL.asph, 4.3, 5.25, st.dec[0], mvEnd);
+        // the ramp bends off to the right past the deceleration lane while keeping asphalt under the car during finish
         ctx.fillStyle = COL.asph; ctx.beginPath(); ctx.moveTo(1.75, -st.dec[1]); ctx.lineTo(5.25, -st.dec[1]); ctx.lineTo(30, -st.dec[1] - 60); ctx.lineTo(24, -st.dec[1] - 62); ctx.closePath(); ctx.fill(); }
     } else {
       var er = eR(pc) + (pc.parking ? 2.5 : 0), el = eL(pc);
@@ -2724,16 +2727,17 @@
     drawBridgeRails(pc);
     var L = pc.len, st = pc.st, ph = pc.s0;
     if (pc.kind === "mv") {
+      var mvEnd = st.dec ? L + 140 : L;
       ctx.fillStyle = COL.paint;
-      ctx.fillRect(1.75 + 0.05, -L, 0.2, L);              // edge line, right
-      ctx.fillRect(-5.45, -L, 0.2, L);                     // edge line, left
-      dashes(-1.75, 0, L, 3, 9, 0.15, ph);                  // lane line 3+9
-      ctx.fillRect(-12.6, -L, 0.2, L); ctx.fillRect(-19.6, -L, 0.2, L);
-      dashes(-16.1, 0, L, 3, 9, 0.15, ph);
-      ctx.fillStyle = "#c9c9c4"; ctx.fillRect(-8.4, -L, 0.25, L);   // guard rail
+      ctx.fillRect(1.75 + 0.05, -mvEnd, 0.2, mvEnd);              // edge line, right
+      ctx.fillRect(-5.45, -mvEnd, 0.2, mvEnd);                     // edge line, left
+      dashes(-1.75, 0, mvEnd, 3, 9, 0.15, ph);                  // lane line 3+9
+      ctx.fillRect(-12.6, -mvEnd, 0.2, mvEnd); ctx.fillRect(-19.6, -mvEnd, 0.2, mvEnd);
+      dashes(-16.1, 0, mvEnd, 3, 9, 0.15, ph);
+      ctx.fillStyle = "#c9c9c4"; ctx.fillRect(-8.4, -mvEnd, 0.25, mvEnd);   // guard rail
       if (st.acc) { ctx.fillStyle = COL.asph; ctx.fillRect(1.6, -st.acc, 0.6, st.acc); dashes(1.75, 0, st.acc, 1, 2, 0.3, ph); }
       if (st.dec) { ctx.fillStyle = COL.asph; ctx.fillRect(1.6, -st.dec[1], 0.6, st.dec[1] - st.dec[0]); dashes(1.75, st.dec[0], st.dec[1], 1, 2, 0.3, ph);
-        ctx.fillStyle = COL.paint; ctx.fillRect(5.0, -st.dec[1], 0.2, st.dec[1] - st.dec[0]); }
+        ctx.fillStyle = COL.paint; ctx.fillRect(5.0, -mvEnd, 0.2, mvEnd - st.dec[0]); }
       return;
     }
     var land = pc.env !== "stad";
@@ -3242,7 +3246,9 @@
     ctx.save(); ctx.translate(size / 2, size / 2); ctx.scale(sc, sc); ctx.translate(-cx, -cy);
     speckles(ctx, cx - size / sc / 2, cy - size / sc / 2, size / sc, size / sc);
     mapView = { x: cx, y: cy, r: size / sc * 0.75 };
+    painting3d = true;
     drawPieces();
+    painting3d = false;
     ctx.restore();
     ctx = saved;
   }
@@ -3401,7 +3407,7 @@
       G.limitShown = lim; hud.limit.textContent = lim;
     }
     // On real roads: the street we are on (kept through a junction until the next street starts).
-    if (pc.kind === "road" && pc.st.street !== undefined) G.street = pc.st.street;
+    if (pc.kind === "road" && typeof pc.st.street === "string") G.street = pc.st.street;
     if (G.street !== G.streetShown) { G.streetShown = G.street; hud.street.textContent = G.street || ""; hud.street.hidden = !G.street; }
     var on = Math.floor(G.t * 2.6) % 2 === 0;
     hud.l.className = "blink" + (G.p.blink < 0 && on ? " on" : "");
@@ -4110,11 +4116,12 @@
     steps.more = function () { freeStretch(steps, gen, false); };
     return steps;
   }
-  function makeFree(exam, R, short) {
+  function makeFree(exam, R, short, daily) {
     RND = R || Math.random;
     var steps = [], gen = { env: "stad", turn: 0, i: 0 };
     steps.push({ type: "road", env: "stad", limit: 50, len: 110, signs: [{ s: 8, speed: 50 }],
       say: [[0, exam ? "Välkommen till körprovet. Jag är inspektören och säger bara vart vi ska. Kör som du brukar, lycka till." :
+        daily ? "Dagens körning! Jag säger vart vi ska, så följer du trafikreglerna. Lycka till." :
         "Fri körning! Jag säger vart vi ska, så följer du trafikreglerna. Lycka till."]] });
     var n = exam ? 7 : short ? 4 : 4 + Math.floor(RND() * 3);
     for (var i = 0; i < n; i++) freeStretch(steps, gen, exam);
@@ -4333,7 +4340,7 @@
           say: [[50, "Luckan är mellan den tredje och fjärde bilen. Stanna när din bil är i höjd med den fjärde bilen, lägg i backen och vrid åt höger. När bilen står snett in, vrid åt vänster och räta upp."]] }
       ] },
     { id: "dag", icon: "📅", name: "Dagens körning", what: "En kort runda, samma hela dagen", daily: true,
-      make: function () { return makeFree(false, rng(dayNumber()), true); }, steps: [] },
+      make: function () { return makeFree(false, rng(dayNumber()), true, true); }, steps: [] },
     { id: "prov", icon: "🎓", name: "Uppkörning", what: "Ett körprov med inspektör: en lång runda där allt bedöms tyst, och resultatet kommer efteråt", exam: true,
       make: function () { return makeFree(true); }, steps: [] },
     { id: "fri", icon: "🎲", name: "Fri körning", what: "En ny slumpad runda varje gång, som ett uppkörningsprov", make: makeFree, steps: [] }
