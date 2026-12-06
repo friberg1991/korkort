@@ -81,6 +81,7 @@
       game.insertBefore(canvas, document.getElementById("flash"));
       renderer = new T.WebGLRenderer({ canvas: canvas, antialias: true });
       renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+      if (T.ACESFilmicToneMapping) { renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.06; }
     } catch (e) { failed = true; if (canvas) canvas.remove(); return; }
     scene = new T.Scene();
     var sky = 0xc4dbec;
@@ -89,8 +90,8 @@
     camera = new T.PerspectiveCamera(70, 1, 0.05, 500);
     camera.rotation.order = "YXZ";
     rig = new T.Group(); rig.rotation.order = "YXZ"; scene.add(rig); rig.add(camera);
-    hemi = new T.HemisphereLight(0xdcebff, 0x5c7c46, 0.95); scene.add(hemi);
-    sun = new T.DirectionalLight(0xfff2d6, 0.95); sun.position.set(55, 72, 30); scene.add(sun);
+    hemi = new T.HemisphereLight(0xe4efff, 0x567440, 0.95); scene.add(hemi);
+    sun = new T.DirectionalLight(0xfff1d2, 0.95); sun.position.set(55, 72, 30); scene.add(sun);
     // Headlights: a spot from the front of the car, longer with full beam.
     beam = new T.SpotLight(0xfff2d6, 0, 70, 0.5, 0.55, 1.1); beam.position.set(0.36, -0.8, -3.5);
     beam.target.position.set(0.36, -1.2, -25); rig.add(beam); rig.add(beam.target);
@@ -232,7 +233,7 @@
     // Crisp high-res instrument cluster: speedometer, digital km/h, gear, speed limit, tachometer and blinkers.
     clusterCv = document.createElement("canvas"); clusterCv.width = 640; clusterCv.height = 220;
     clusterTex = new T.CanvasTexture(clusterCv); if (T.SRGBColorSpace) clusterTex.colorSpace = T.SRGBColorSpace;
-    var cl = new T.Mesh(new T.PlaneGeometry(0.37, 0.128), inMat(new T.MeshBasicMaterial({ map: clusterTex })));
+    var cl = new T.Mesh(new T.PlaneGeometry(0.37, 0.128), inMat(new T.MeshBasicMaterial({ map: clusterTex, toneMapped: false })));
     cl.position.set(0, -0.227, -0.702); cl.rotation.x = -0.24; cockpit.add(cl);
     // Centre stack: glossy piano-black bezel with live navigation/street info screen, vents, hazard button and climate knobs.
     cockpit.add(mesh(box(0.37, 0.52, 0.1), top, cx, -0.48, -0.69));
@@ -242,7 +243,7 @@
     var bezTrim = mesh(box(0.318, 0.193, 0.01), metal, cx, sy, sz - 0.012); bezTrim.rotation.x = -0.12; cockpit.add(bezTrim);
     infoCv = document.createElement("canvas"); infoCv.width = 320; infoCv.height = 192;
     infoTex = new T.CanvasTexture(infoCv); if (T.SRGBColorSpace) infoTex.colorSpace = T.SRGBColorSpace;
-    infoScr = new T.Mesh(new T.PlaneGeometry(0.285, 0.165), inMat(new T.MeshBasicMaterial({ map: infoTex })));
+    infoScr = new T.Mesh(new T.PlaneGeometry(0.285, 0.165), inMat(new T.MeshBasicMaterial({ map: infoTex, toneMapped: false })));
     infoScr.position.set(cx, sy, sz + 0.007); infoScr.rotation.x = -0.12; cockpit.add(infoScr);
     // Reversing camera (backkamera) render target, live dynamic guide-line overlay, dashboard screen & HUD quad.
     revRT = new T.WebGLRenderTarget(512, 320);
@@ -253,11 +254,11 @@
     revOvTex = new T.CanvasTexture(revOvCv); if (T.SRGBColorSpace) revOvTex.colorSpace = T.SRGBColorSpace;
     revScr = new T.Mesh(new T.PlaneGeometry(0.285, 0.165), inMat(new T.MeshBasicMaterial({ map: revRT.texture })));
     revScr.position.set(cx, sy, sz + 0.007); revScr.rotation.x = -0.12; revScr.visible = false; cockpit.add(revScr);
-    revOvScr = new T.Mesh(new T.PlaneGeometry(0.285, 0.165), inMat(new T.MeshBasicMaterial({ map: revOvTex, transparent: true, depthWrite: false })));
+    revOvScr = new T.Mesh(new T.PlaneGeometry(0.285, 0.165), inMat(new T.MeshBasicMaterial({ map: revOvTex, transparent: true, depthWrite: false, toneMapped: false })));
     revOvScr.position.set(cx, sy, sz + 0.009); revOvScr.rotation.x = -0.12; revOvScr.renderOrder = 2; revOvScr.visible = false; cockpit.add(revOvScr);
     hudScene = new T.Scene(); hudCam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     hudScene.add(new T.Mesh(new T.PlaneGeometry(2, 2), inMat(new T.MeshBasicMaterial({ map: revRT.texture, depthTest: false, depthWrite: false }))));
-    var hudOv = new T.Mesh(new T.PlaneGeometry(2, 2), inMat(new T.MeshBasicMaterial({ map: revOvTex, transparent: true, depthTest: false, depthWrite: false })));
+    var hudOv = new T.Mesh(new T.PlaneGeometry(2, 2), inMat(new T.MeshBasicMaterial({ map: revOvTex, transparent: true, depthTest: false, depthWrite: false, toneMapped: false })));
     hudOv.renderOrder = 1; hudScene.add(hudOv);
     function vent(x, y, z, w, h) {
       cockpit.add(mesh(box(w + 0.016, h + 0.016, 0.02), metal, x, y, z));
@@ -443,7 +444,7 @@
     var face = new T.Mesh(new T.PlaneGeometry(w, h), inMat(new T.MeshBasicMaterial({ map: rt.texture })));
     face.position.z = 0.001; g.add(face);
     cockpit.add(g);
-    var cam = new T.PerspectiveCamera(fov, w / h, 0.3, 200); cam.rotation.order = "YXZ";
+    var cam = new T.PerspectiveCamera(fov, w / h, 0.3, 460); cam.rotation.order = "YXZ";
     return { rt: rt, cam: cam, side: x < 0 ? -1 : x > 0.6 ? 1 : 0, g: g };
   }
   function renderMirrors(p, a) {
@@ -1376,11 +1377,33 @@
 
   // ---------- things along the road ----------
   function place(o, x, y, a) { o.position.x = x; o.position.z = y; o.rotation.y = -a; scene.add(o); objs.push(o); return o; }
+  function ensureShadowMat() {
+    if (!shadowMat) shadowMat = keep(new T.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false }));
+    return shadowMat;
+  }
+  function makeGlowTex() {
+    if (glowTex) return glowTex;
+    var c = document.createElement("canvas"); c.width = c.height = 64;
+    var x = c.getContext("2d"), g = x.createRadialGradient(32, 32, 2, 32, 32, 32);
+    g.addColorStop(0, "rgba(255,255,255,1)");
+    g.addColorStop(0.28, "rgba(255,255,255,0.55)");
+    g.addColorStop(1, "rgba(255,255,255,0)");
+    x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+    glowTex = new T.CanvasTexture(c);
+    if (T.SRGBColorSpace) glowTex.colorSpace = T.SRGBColorSpace;
+    return glowTex;
+  }
+  function glowMat(col, op) {
+    var k = "gl" + col + "," + op;
+    return mats[k] || (mats[k] = keep(new T.MeshBasicMaterial({
+      map: makeGlowTex(), color: col, transparent: true, opacity: op, blending: T.AdditiveBlending, depthWrite: false
+    })));
+  }
+  var glowTex = null;
   function tree(x, y, r) {
     var g = new T.Group();
     g.add(mesh(new T.CylinderGeometry(0.13, 0.24, 1.7, 7), mat(0x63442b), 0, 0.85, 0));
-    if (!shadowMat) shadowMat = keep(new T.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false }));
-    var sh = new T.Mesh(new T.CircleGeometry(r * 0.95, 12), shadowMat); sh.rotation.x = -Math.PI / 2; sh.position.set(0.4, 0.03, 0.4); g.add(sh);
+    var sh = new T.Mesh(new T.CircleGeometry(r * 0.95, 12), ensureShadowMat()); sh.rotation.x = -Math.PI / 2; sh.position.set(0.4, 0.03, 0.4); g.add(sh);
     if (Math.random() < 0.4) {
       // A spruce: four stacked cones, white tips in winter.
       var spCols = snowy ? [0x2e4a38, 0x3b5845, 0x4c6b56, 0xf2f5f7] : [0x1f4025, 0x28512e, 0x316137, 0x3c7342];
@@ -1406,30 +1429,79 @@
   function house(api, pc, d, rnd) {
     var c = pc.at(d.u + d.dep / 2, d.w + d.len / 2);
     var hgt = d.h || 5 + rnd * 5, g = new T.Group();
-    // A unit box stretched to size: houses vary, and one shared shape keeps memory flat on a long drive.
-    var walls = mesh(box(1, 1, 1), mat(d.c), 0, hgt / 2, 0); walls.scale.set(d.dep, hgt, d.len); g.add(walls);
-    if (!geos.roof4) { var rg = new T.ConeGeometry(Math.SQRT1_2, 1, 4); rg.rotateY(Math.PI / 4); geos.roof4 = keep(rg); }
-    var roof = mesh(geos.roof4, mat(d.roof), 0, hgt + 1.1, 0);
-    roof.scale.set(d.dep, 2.2, d.len); g.add(roof);
-    // Windows with white frames on the road side; some are lit after dark.
-    var side = d.u > 0 ? -1 : 1, win = mat(0x34404e), lit = mat(0xffd98a, true), frame = mat(0xeeeae0), fx = side * (d.dep / 2 + 0.02);
-    function addWin(y, z) {
-      g.add(mesh(box(0.04, 1.3, 1.5), frame, fx, y, z));
-      g.add(mesh(box(0.05, 1.1, 1.3), night && Math.random() < 0.45 ? lit : win, fx + side * 0.02, y, z));
+    var w = d.dep, l = d.len, plinth = 0.46;
+    var styleIdx = api.COL.houses.indexOf(d.c);
+    if (styleIdx < 0) styleIdx = Math.floor(rnd * 8) % 8;
+    var colIdx = styleIdx % 4, rowIdx = Math.floor(styleIdx / 4), pad = 0.006;
+    var u0 = colIdx * 0.25 + pad, u1 = (colIdx + 1) * 0.25 - pad;
+    var vWin0 = (3 - rowIdx) * 0.25 + pad, vWin1 = (4 - rowIdx) * 0.25 - pad;
+    var vDoor0 = (1 - rowIdx) * 0.25 + pad, vDoor1 = (2 - rowIdx) * 0.25 - pad;
+    var fMat = makeFacadeMat(), floors = hgt > 6.5 ? 2 : 1, flH = (hgt - plinth) / floors;
+    // Plinth & textured Swedish facade bays (wood siding, brick or plaster with doors & curtained windows).
+    var pl = mesh(box(1, 1, 1), mat(0x74716c), 0, plinth / 2, 0); pl.scale.set(w + 0.14, plinth, l + 0.14); g.add(pl);
+    var pos = [], nrm = [], col = [], uv = [];
+    var side = d.u > 0 ? -1 : 1;
+    function addWall(x0, z0, x1, z1, nx, nz, isFront) {
+      var wl = Math.hypot(x1 - x0, z1 - z0), bays = wl < 3 ? 1 : Math.max(2, Math.round(wl / 3.4));
+      var doorBay = isFront ? Math.floor(bays / 2) : -1;
+      for (var f = 0; f < floors; f++) {
+        var y0 = plinth + f * flH, y1 = y0 + flH, sh0 = f === 0 ? 0.92 : 0.98, sh1 = 1.0;
+        for (var b = 0; b < bays; b++) {
+          var t0 = b / bays, t1 = (b + 1) / bays;
+          var ax = x0 + (x1 - x0) * t0, az = z0 + (z1 - z0) * t0, bx = x0 + (x1 - x0) * t1, bz = z0 + (z1 - z0) * t1;
+          var useDoor = f === 0 && b === doorBay;
+          var v0 = useDoor ? vDoor0 : vWin0, v1 = useDoor ? vDoor1 : vWin1;
+          pos.push(ax, y0, az, bx, y0, bz, bx, y1, bz, ax, y0, az, bx, y1, bz, ax, y1, az);
+          uv.push(u0, v0, u1, v0, u1, v1, u0, v0, u1, v1, u0, v1);
+          col.push(sh0, sh0, sh0, sh0, sh0, sh0, sh1, sh1, sh1, sh0, sh0, sh0, sh1, sh1, sh1, sh1, sh1, sh1);
+          for (var k = 0; k < 6; k++) nrm.push(nx, 0, nz);
+        }
+      }
     }
-    var doorAt = Math.round((rnd - 0.5) * (d.len - 4) / 3.2) * 3.2;
-    for (var k = -d.len / 2 + 2; k < d.len / 2 - 1.5; k += 3.2) {
-      if (Math.abs(k - doorAt) < 1.6 && d.len > 6) {
-        g.add(mesh(box(0.06, 2.1, 1.1), mat(0x5a3a26), fx + side * 0.02, 1.05, k));   // door
-        g.add(mesh(box(0.5, 0.12, 1.5), mat(0x9a9590), fx + side * 0.25, 0.06, k));   // step
-      } else addWin(1.8, k);
-      if (hgt > 6) addWin(hgt * 0.72, k);
+    var hw = w / 2, hl = l / 2;
+    addWall(-hw, -hl, -hw, hl, -1, 0, side < 0);
+    addWall(hw, hl, hw, -hl, 1, 0, side > 0);
+    addWall(-hw, hl, hw, hl, 0, 1, false);
+    addWall(hw, -hl, -hw, -hl, 0, -1, false);
+    var fg = new T.BufferGeometry();
+    fg.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+    fg.setAttribute("normal", new T.Float32BufferAttribute(nrm, 3));
+    fg.setAttribute("color", new T.Float32BufferAttribute(col, 3));
+    fg.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+    g.add(new T.Mesh(fg, fMat));
+    // White Swedish corner boards (vita knutbrädor) on wooden houses.
+    if (styleIdx === 0 || styleIdx === 1 || styleIdx === 4 || styleIdx === 7) {
+      var km = mat(0xf2f0e8);
+      [[-hw, -hl], [hw, -hl], [hw, hl], [-hw, hl]].forEach(function (cr) {
+        g.add(mesh(box(0.18, hgt - plinth, 0.18), km, cr[0], plinth + (hgt - plinth) / 2, cr[1]));
+      });
     }
-    // Plinth and a chimney.
-    var plinth = mesh(box(1, 1, 1), mat(0x77736e), 0, 0.25, 0); plinth.scale.set(d.dep + 0.1, 0.5, d.len + 0.1); g.add(plinth);
-    g.add(mesh(box(0.7, 2.2, 0.7), mat(0x8a4b3a), d.dep * 0.18, hgt + 1.6, d.len * 0.25));
+    // Overhanging Swedish gable roof (sadeltak) with gable end walls and brick chimney.
+    var rPos = [], rNrm = [], rCol = [], rc = new T.Color(d.roof), wc = new T.Color(d.c), rH = Math.min(3.0, w * 0.34), topY = hgt + rH, eY = hgt - 0.12;
+    var ovX = 0.35, ovZ = 0.28;
+    function rTri(ax, ay, az, bx, by, bz, cx2, cy2, cz2, cObj, flipUp) {
+      var ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx2 - ax, vy = cy2 - ay, vz = cz2 - az;
+      var fx = uy * vz - uz * vy, fy = uz * vx - ux * vz, fz = ux * vy - uy * vx, fl = Math.hypot(fx, fy, fz) || 1;
+      if (flipUp && fy < 0) { fx = -fx; fy = -fy; fz = -fz; }
+      rPos.push(ax, ay, az, bx, by, bz, cx2, cy2, cz2);
+      for (var k = 0; k < 3; k++) { rNrm.push(fx / fl, fy / fl, fz / fl); rCol.push(cObj.r, cObj.g, cObj.b); }
+    }
+    rTri(-hw - ovX, eY, -hl - ovZ, -hw - ovX, eY, hl + ovZ, 0, topY, hl + ovZ, rc, true);
+    rTri(-hw - ovX, eY, -hl - ovZ, 0, topY, hl + ovZ, 0, topY, -hl - ovZ, rc, true);
+    rTri(hw + ovX, eY, hl + ovZ, hw + ovX, eY, -hl - ovZ, 0, topY, -hl - ovZ, rc, true);
+    rTri(hw + ovX, eY, hl + ovZ, 0, topY, -hl - ovZ, 0, topY, hl + ovZ, rc, true);
+    rTri(-hw, hgt, -hl, hw, hgt, -hl, 0, topY, -hl, wc, false);
+    rTri(hw, hgt, hl, -hw, hgt, hl, 0, topY, hl, wc, false);
+    var rg = new T.BufferGeometry();
+    rg.setAttribute("position", new T.Float32BufferAttribute(rPos, 3));
+    rg.setAttribute("normal", new T.Float32BufferAttribute(rNrm, 3));
+    rg.setAttribute("color", new T.Float32BufferAttribute(rCol, 3));
+    if (!houseRoofMat) houseRoofMat = keep(new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }));
+    g.add(new T.Mesh(rg, houseRoofMat));
+    g.add(mesh(box(0.65, 1.5, 0.65), mat(0x8a4b3a), w * 0.18, topY + 0.1, l * 0.22));
     return place(g, c.x, c.y, c.a);
   }
+  var houseRoofMat = null;
   function buildPiece(api, pc) {
     pc.built3d = true;
     var n = 0;
@@ -1473,10 +1545,17 @@
       });
     });
     if (pc.kind === "mv") {
-      var c = at(-8.4, L / 2), rail = new T.Group();
-      rail.add(mesh(new T.BoxGeometry(0.1, 0.32, L), mat(0xc9c9c4), 0, 0.6, 0));
-      for (var k = -L / 2 + 2; k < L / 2; k += 4) rail.add(mesh(box(0.12, 0.6, 0.12), mat(0x8a8e94), 0, 0.3, k));
-      place(rail, c.x, c.y, c.a);
+      var mvEnd = st.dec ? L + 140 : L;
+      for (var w0 = 0; w0 < mvEnd; w0 += 60) {
+        var seg = Math.min(60, mvEnd - w0), c = at(-8.4, w0 + seg / 2), rail = new T.Group();
+        rail.add(mesh(new T.BoxGeometry(0.09, 0.22, seg), mat(0xc4c8ce), 0, 0.68, 0));
+        rail.add(mesh(new T.BoxGeometry(0.07, 0.14, seg), mat(0x9ca2aa), 0, 0.44, 0));
+        for (var k = -seg / 2 + 1.5; k < seg / 2; k += 3) {
+          rail.add(mesh(box(0.11, 0.78, 0.11), mat(0x7d838a), 0, 0.39, k));
+          if (Math.round(k) % 12 === 0) rail.add(mesh(box(0.13, 0.09, 0.07), mat(0xf6efe0, true), 0, 0.80, k));
+        }
+        place(rail, c.x, c.y, c.a);
+      }
       return;
     }
     if (pc.env === "stad") {
@@ -1502,6 +1581,10 @@
         lamp.add(mesh(box(1.4, 0.08, 0.08), mat(0x55595e), -0.7, 5.95, 0));
         lamp.add(mesh(box(0.5, 0.12, 0.25), mat(0x3a3f45), -1.35, 5.88, 0));
         lamp.add(mesh(box(0.42, 0.03, 0.18), mat(0xfff3c4, true), -1.35, 5.81, 0));
+        if (night) {
+          var halo = new T.Mesh(new T.PlaneGeometry(3.2, 3.2), glowMat(0xffd28a, 0.45));
+          halo.rotation.x = Math.PI / 2; halo.position.set(-1.35, 5.76, 0); lamp.add(halo);
+        }
         place(lamp, q.x, q.y, q.a);
       }
     } else {
@@ -1982,6 +2065,15 @@
           g.userData.siren.forEach(function (o) { g.add(o); });
         }
       }
+      var shCar = shadow(Wd * 1.05, L * 0.96); shCar.material = ensureShadowMat(); g.add(shCar);
+      if (night && !n.parked) {
+        [-1, 1].forEach(function (sd) {
+          var hlGlow = new T.Mesh(new T.PlaneGeometry(0.95, 0.95), glowMat(0xfff2cc, 0.42));
+          hlGlow.position.set(sd * (n.hw - 0.30), 0.74, -n.hl - 0.08); hlGlow.rotation.y = Math.PI; g.add(hlGlow);
+          var tlGlow = new T.Mesh(new T.PlaneGeometry(0.75, 0.75), glowMat(0xff3828, 0.38));
+          tlGlow.position.set(sd * (n.hw - 0.32), 0.77, n.hl + 0.08); g.add(tlGlow);
+        });
+      }
       // Indicator lamps on each corner; lit on the side the vehicle blinks to.
       g.userData.blink = [-1, 1].map(function (side) {
         var m = new T.MeshBasicMaterial({ color: 0x4a3a20 });
@@ -2082,15 +2174,33 @@
 
   // Sky dome with a soft gradient, a few low-poly clouds and a dark line of forest on the horizon.
   // All three follow the car; they are drawn past the fog, so they keep their colour.
-  var skyDome, clouds, forest;
+  var skyDome, clouds, forest, sunHalo, starField;
   function buildSkyline() {
     var geo = new T.SphereGeometry(420, 32, 24), col = [], pos = geo.attributes.position;
     for (var i = 0; i < pos.count; i++) col.push(0, 0, 0);
     geo.setAttribute("color", new T.Float32BufferAttribute(col, 3));
-    skyDome = new T.Mesh(geo, new T.MeshBasicMaterial({ vertexColors: true, side: T.BackSide, fog: false, depthWrite: false }));
+    skyDome = new T.Mesh(geo, new T.MeshBasicMaterial({ vertexColors: true, side: T.BackSide, fog: false, depthWrite: false, toneMapped: false }));
     skyDome.renderOrder = -2; scene.add(skyDome);
+    sunHalo = new T.Mesh(new T.PlaneGeometry(90, 90), new T.MeshBasicMaterial({
+      map: makeGlowTex(), color: 0xfff5d8, transparent: true, opacity: 0.75, fog: false, depthWrite: false, blending: T.AdditiveBlending, toneMapped: false
+    }));
+    var sLen = Math.hypot(55, 72, 30);
+    sunHalo.position.set(55 / sLen * 380, 72 / sLen * 380, 30 / sLen * 380);
+    sunHalo.lookAt(0, 0, 0);
+    sunHalo.renderOrder = -1;
+    scene.add(sunHalo);
+    var stN = 360, stPos = new Float32Array(stN * 3), sr = Math.random;
+    for (var si = 0; si < stN; si++) {
+      var phi = sr() * Math.PI * 2, th = 0.12 + sr() * 1.35;
+      stPos[si * 3] = Math.cos(phi) * Math.cos(th) * 395;
+      stPos[si * 3 + 1] = Math.sin(th) * 395;
+      stPos[si * 3 + 2] = Math.sin(phi) * Math.cos(th) * 395;
+    }
+    var stGeo = new T.BufferGeometry(); stGeo.setAttribute("position", new T.BufferAttribute(stPos, 3));
+    starField = new T.Points(stGeo, new T.PointsMaterial({ color: 0xeaf2ff, size: 1.8, transparent: true, opacity: 0.78, fog: false, sizeAttenuation: false, toneMapped: false }));
+    starField.visible = false; starField.renderOrder = -1; scene.add(starField);
     clouds = new T.Group();
-    var r = Math.random, cm = new T.MeshLambertMaterial({ color: 0xffffff, emissive: 0x9aa4ae, fog: false });
+    var r = Math.random, cm = new T.MeshLambertMaterial({ color: 0xffffff, emissive: 0x8fa3b8, transparent: true, opacity: 0.9, fog: false });
     for (var c = 0; c < 14; c++) {
       var cl = new T.Group(), a = r() * Math.PI * 2, dist = 160 + r() * 160;
       for (var k = 0; k < 5; k++) {
@@ -2103,17 +2213,23 @@
     scene.add(clouds);
     forest = new T.Group();
     var fm = new T.MeshBasicMaterial({ color: 0x5f7f6a, fog: false });
-    for (var t = 0; t < 140; t++) {
-      var ang = t / 140 * Math.PI * 2 + r() * 0.03, rad = 190 + r() * 25, h = 10 + r() * 14;
-      var tr = new T.Mesh(new T.ConeGeometry(4 + r() * 3, h, 5), fm);
-      tr.position.set(Math.cos(ang) * rad, h / 2 - 1, Math.sin(ang) * rad); forest.add(tr);
+    var fmNear = new T.MeshBasicMaterial({ color: 0x4b6b56, fog: false });
+    for (var t = 0; t < 160; t++) {
+      var ang = t / 160 * Math.PI * 2 + r() * 0.03, rad = 195 + r() * 28, h = 9 + r() * 13;
+      var tr = new T.Mesh(new T.ConeGeometry(4.5 + r() * 3.5, h, 6), fm);
+      tr.position.set(Math.cos(ang) * rad, h / 2 - 1.2, Math.sin(ang) * rad); forest.add(tr);
+      if (t % 2 === 0) {
+        var rad2 = 165 + r() * 18, h2 = 5.5 + r() * 6.5;
+        var tr2 = new T.Mesh(new T.ConeGeometry(3.8 + r() * 2.5, h2, 6), fmNear);
+        tr2.position.set(Math.cos(ang + 0.02) * rad2, h2 / 2 - 1.0, Math.sin(ang + 0.02) * rad2); forest.add(tr2);
+      }
     }
     scene.add(forest);
     paintSky(false);
   }
   function paintSky(snow, dark, rain) {
     var geo = skyDome.geometry, pos = geo.attributes.position, col = geo.attributes.color;
-    var top = new T.Color(dark ? 0x03050c : rain ? 0x6c7983 : snow ? 0xb4c0c9 : 0x4e8ad0), mid = new T.Color(dark ? 0x081022 : rain ? 0x87939c : snow ? 0xd2d9df : 0x90c0e8),
+    var top = new T.Color(dark ? 0x03050c : rain ? 0x6c7983 : snow ? 0xb4c0c9 : 0x3b78c4), mid = new T.Color(dark ? 0x081022 : rain ? 0x87939c : snow ? 0xd2d9df : 0x84b8e6),
       low = new T.Color(dark ? 0x0b1222 : rain ? 0x9aa5ae : snow ? 0xd9dee2 : 0xc8dfee), c = new T.Color();
     for (var i = 0; i < pos.count; i++) {
       var y = Math.max(0, pos.getY(i) / 420), f = Math.pow(y, 0.55);
@@ -2122,7 +2238,20 @@
     }
     col.needsUpdate = true;
     clouds.visible = !snow && !dark && !rain;
-    forest.children[0].material.color.setHex(dark ? 0x05080a : rain ? 0x7f8a86 : snow ? 0xaab4b8 : 0x5f7f6a);
+    if (starField) starField.visible = !!dark;
+    if (sunHalo) {
+      sunHalo.visible = true;
+      sunHalo.material.color.setHex(dark ? 0xd6e6ff : rain || snow ? 0xe4eaef : 0xfff3d1);
+      sunHalo.material.opacity = dark ? 0.42 : rain || snow ? 0.25 : 0.78;
+      var hs = dark ? 0.55 : 1;
+      sunHalo.scale.set(hs, hs, 1);
+    }
+    forest.children.forEach(function (ch, idx) {
+      if (idx === 0 || ch.material !== forest.children[0].material) {
+        if (idx === 0) ch.material.color.setHex(dark ? 0x05080a : rain ? 0x7f8a86 : snow ? 0xaab4b8 : 0x5c7c66);
+        else if (idx === 1) ch.material.color.setHex(dark ? 0x080c10 : rain ? 0x6e7975 : snow ? 0x9aa5aa : 0x496853);
+      }
+    });
   }
   function shadow(w, l) {
     var m = new T.Mesh(new T.PlaneGeometry(w, l), shadowMat);
@@ -2215,6 +2344,12 @@
     updateNpcs(api, G, dt);
     grass.position.x = p.x; grass.position.z = p.y;
     skyDome.position.set(p.x, 0, p.y); forest.position.set(p.x, 0, p.y);
+    if (starField) starField.position.set(p.x, 0, p.y);
+    if (sunHalo) {
+      var sLen = Math.hypot(55, 72, 30);
+      sunHalo.position.set(p.x + 55 / sLen * 380, 72 / sLen * 380, p.y + 30 / sLen * 380);
+      sunHalo.lookAt(p.x, 0, p.y);
+    }
     clouds.position.set(p.x * 0.85, 0, p.y * 0.85); clouds.rotation.y += dt * 0.004;
     // Driver's eye: left of the centre of the car, a little behind its middle.
     camA += api.angDiff(p.a, camA) * Math.min(1, dt * 7);

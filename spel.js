@@ -16,7 +16,7 @@
   var HW = 3.5;            // half width of a two-lane road; a lane is 3.5 m
   var RC = 6;              // corner radius at junctions
   var JH = HW + RC;        // half size of a junction square
-  var ARM = 135;           // length drawn of a junction's side roads
+  var ARM = 95;            // length drawn of a junction's side roads
   var RB = { outer: 14, island: 7.5, path: 10.75, arm: 36 };  // roundabout
   var DEG = Math.PI / 180;
   var KMH = 3.6;
@@ -827,6 +827,7 @@
   }
   function applyCalm() { document.body.classList.toggle("calm", !!store.calm); }
   applyCalm();
+  document.body.classList.toggle("touch", touchUI);
 
   function startLesson(idx) {
     var L = LESSONS[idx];
@@ -1068,7 +1069,7 @@
     amb: "Ge fri väg åt utryckningsfordon: blinka, kör åt sidan och sakta in.",
     bus: "Där högsta tillåtna hastighet är 50 km/h eller lägre ska du släppa ut en buss som blinkar för att lämna hållplatsen.",
     glare: "Helljus bländar mötande. Byt till halvljus i god tid när du möter fordon, och slå på helljuset igen när det är fritt.",
-    crash: "Håll dig på vägbanan och lämna god säkerhetsmarginal till bilar, gående och hinder."
+    crash: "Krock eller avåkning. Körningen avbröts — tryck Backspace för att backa 5 sekunder och försöka igen."
   };
   function fault(key, title, serious, once) {
     if (G.over) return;
@@ -1516,14 +1517,14 @@
       if (!inActivePend && Math.hypot(p.x - qNow.x, p.y - qNow.y) > 55 && onRealAsphalt(MA, p.x, p.y, 1.5) && resyncRealCourse(MA)) return;
     }
     var pc = curPiece();
-    if (pc.kind === "round" && !(pc.st.real && pc.st.turn) && Math.hypot(p.x - pc.C.x, p.y - pc.C.y) < pc.g.island + 0.45) crash("Du körde upp på mitten av cirkulationsplatsen!", "island:" + pc.index);
+    if (pc.kind === "round" && !(pc.st.real && pc.st.turn) && Math.hypot(p.x - pc.C.x, p.y - pc.C.y) < pc.g.island + 0.45) { crash("Du körde upp på mitten av cirkulationsplatsen!"); return; }
     // While turning inside an open junction, do not let projection onto the approach road trigger an off-road warning.
     if (pend && pend.kind === "junction" && pend.entered) {
       var Lj = localTo(pend.C);
       if (Math.hypot(Lj.u, Lj.w) < JH + 3) { G.lane = null; return; }
     }
     if (pc.kind !== "road" && pc.kind !== "mv") { G.lane = null; return; }
-    // Off the road, onto the pavement or into the barrier: warn and record the fault, but let the driver keep going.
+    // Off the road, onto the pavement or into the barrier: stops the run so Backspace can rewind 5 s.
     var t = p.s - pc.s0, st = pc.st, prev = course.pieces[pc.index - 1];
     var grace = st.real ? 14 : 10;
     var nearJ = (pc.warnEnd && t > pc.len - 10) || (prev && (prev.kind === "junction" || prev.kind === "round") && t < grace);
@@ -1531,14 +1532,16 @@
       var right, left, give;
       if (pc.kind === "mv") {
         right = (st.acc && t < st.acc + 40) || (st.dec && t > st.dec[0] - 40) ? 5.25 : 4.3; left = -6.0; give = 2.4;
-        if (st.acc && t > st.acc + 40 && p.d > 2.6) { fault("accel", "Accelerationsfältet tog slut! Du måste in på motorvägen innan det tar slut.", true); crash("Du körde av vägen där accelerationsfältet tog slut.", "offroad:" + pc.index); }
-        if (p.d < -7.6) crash("Du körde in i mitträcket!", "barrier:" + pc.index);
+        if (st.acc && t > st.acc + 40 && p.d > 2.6) { fault("accel", "Accelerationsfältet tog slut! Du måste in på motorvägen innan det tar slut.", true); crash("Du körde av vägen där accelerationsfältet tog slut."); return; }
+        if (p.d < -7.2) { crash("Du körde in i mitträcket!"); return; }
       } else {
         right = eR(pc) + (pc.parking ? 2.5 : 0) + (st.bus && Math.abs(t - st.bus.s) < 16 ? 3.5 : 0); left = eL(pc);
-        give = pc.env === "stad" ? (st.noWalk ? 0.85 : 0.65) : 2.2;
+        give = pc.env === "stad" ? (st.pocket ? 0.9 : st.noWalk ? 0.85 : 0.65) : 2.2;
       }
-      if ((p.d + CAR.hw > right + give || p.d - CAR.hw < left - give) && !(MA && onRealAsphalt(MA, p.x, p.y, 0.45)))
-        crash(pc.env === "stad" && pc.kind === "road" && !st.noWalk ? "Du körde upp på trottoaren!" : "Du körde av vägen!", "offroad:" + pc.index);
+      if ((p.d + CAR.hw > right + give || p.d - CAR.hw < left - give) && !(MA && onRealAsphalt(MA, p.x, p.y, 0.45))) {
+        crash(pc.env === "stad" && pc.kind === "road" && !st.noWalk ? "Du körde upp på trottoaren!" : "Du körde av vägen!");
+        return;
+      }
     }
     // Changing lanes: the blinker has to be on first.
     var lane = pc.kind === "mv" || pc.st.my === 2 ? (p.d < -1.75 ? -1 : p.d > 1.75 ? 1 : 0) : (p.d < -1.75 ? -1 : 0);
@@ -1547,7 +1550,7 @@
       if (p.blink !== dirC) fault("lane:" + pc.index, "Blinka innan du byter körfält eller kör ut för att köra om.", false);
       else p.blinkOffAt = G.t + 1.5;
       var S3 = window.SPEL3D;
-      if (store.view3d && !touchUI && S3 && S3.looked && S3.ready() && !S3.looked(dirC, G.t - 5))
+      if (store.view3d && !touchUI && G.lesson.id !== "halka" && !pc.st.popup && S3 && S3.looked && S3.ready() && !S3.looked(dirC, G.t - 5))
         fault("shoulder:" + pc.index, dirC < 0 ? "Ingen skuldertitt åt vänster! Håll Z, eller dra med musen, och titta över axeln innan du byter körfält."
           : "Ingen skuldertitt åt höger! Håll X, eller dra med musen, och titta över axeln innan du byter körfält.", false);
     }
@@ -1600,10 +1603,10 @@
           var da = Math.abs(angDiff(a.a * DEG, carAng));
           if (da < bestDa) { bestDa = da; idx = i; }
         });
-        if (idx >= 0 && !(MA && onRealAsphalt(MA, p.x, p.y, 0.5))) crash("Du körde av vägen!", "jxoff:" + pc.index);
+        if (idx >= 0 && !(MA && onRealAsphalt(MA, p.x, p.y, 0.5))) { crash("Du körde av vägen!"); return; }
       }
       if (idx < 0) {
-        if (!(MA && onRealAsphalt(MA, p.x, p.y, 0.5))) crash("Du körde av vägen!", "jxoff:" + pc.index);
+        if (!(MA && onRealAsphalt(MA, p.x, p.y, 0.5))) crash("Du körde av vägen!");
         return;
       }
       dir = pc.st.jx.arms[idx].dir;
@@ -1650,11 +1653,11 @@
         var da = Math.abs(angDiff(a * DEG, carAng));
         if (da < bestDa) { bestDa = da; arm = a; }
       });
-      if (arm !== null && !(MA && onRealAsphalt(MA, p.x, p.y, 0.5))) crash("Du körde av vägen!", "rboff:" + pc.index);
+      if (arm !== null && !(MA && onRealAsphalt(MA, p.x, p.y, 0.5))) { crash("Du körde av vägen!"); return; }
     }
     if (arm === null) {
       if (pc.st.turn) { if (G.t - (pc.edgeWarnT || -99) > 4) { pc.edgeWarnT = G.t; say("Här tar kartan slut — vänd tillbaka!", "warn"); } return; }
-      if (!(MA && onRealAsphalt(MA, p.x, p.y, 0.5))) crash("Du körde av vägen!", "rboff:" + pc.index);
+      if (!(MA && onRealAsphalt(MA, p.x, p.y, 0.5))) crash("Du körde av vägen!");
       return;
     }
     var cand = pc.exitAt.filter(function (ex) { return ex.a === arm && ex.t <= t + 25; });
@@ -1692,7 +1695,7 @@
       var meet = G.npcs.some(function (n) { return n.mode === "path" && n.dir < 0 && n.s > p.s && n.s - p.s < 150; });
       if (meet && p.high) { G.glareT = (G.glareT || 0) + dt; if (G.glareT > 1.5) fault("glare:" + pc.index, "Blända av! Byt till halvljus när du möter någon.", false); }
       else G.glareT = 0;
-      if (!meet && !p.high && p.v > 12 && !G.hbTip) { G.hbTip = true; say("Det är mörkt och fritt framåt. Slå på helljuset med H, eller den gula knappen, så ser du längre."); }
+      if (!meet && !p.high && p.v > 12 && !G.hbTip) { G.hbTip = true; say("Det är mörkt och fritt framåt. Slå på helljuset " + (touchUI ? "med den gula knappen" : "med H") + ", så ser du längre."); }
     }
     // Passing a cyclist or a rider: keep well out to the side, and slow down for the horse.
     G.npcs.forEach(function (n) {
@@ -1891,7 +1894,7 @@
       var w0 = pc.s0 + st.works.s, w1 = w0 + st.works.len;
       if (crossedFront(w0) && G.npcs.some(function (n) { return n.mode === "path" && n.dir < 0 && n.s > w0 - 5 && n.s < w1 + 40; }))
         fault("works:" + pc.index, "Väjningsplikt mot mötande! Vänta tills mötande har passerat vägarbetet.", true);
-      if (p.s + CAR.hl > w0 && p.s - CAR.hl < w1 && p.d > -1.15) crash("Du körde in i vägarbetet!", "works:" + pc.index);
+      if (p.s + CAR.hl > w0 && p.s - CAR.hl < w1 && p.d > -1.15) { crash("Du körde in i vägarbetet!"); return; }
     }
     // Parking: stop at the edge where parking is allowed, not where stopping is forbidden.
     if (st.park && !pc.parkDone && p.stillT > 1.2) {
@@ -1985,11 +1988,12 @@
     var st = pc.st, p = G.p;
     // Fickparkering: backed into the gap, straight, close to the kerb, standing still.
     if (st.pocket && !pc.pocketDone) {
-      var a0 = pc.s0 + st.pocket[0] + 3.2, a1 = pc.s0 + st.pocket[1] - 3.2, pose = G.course.poseAt(p.s);
-      var straight = Math.abs(angDiff(p.a, pose.a)) < 0.2;
-      if (p.s > a0 && p.s < a1 && p.d > 2.3 && p.d < 3.7 && straight && p.stillT > 1) {
+      var a0 = pc.s0 + st.pocket[0] + 2.8, a1 = pc.s0 + st.pocket[1] - 2.8, pose = G.course.poseAt(p.s);
+      var straight = Math.abs(angDiff(p.a, pose.a)) < 0.24;
+      if (p.s > a0 && p.s < a1 && p.d > 2.15 && p.d < 4.05 && straight && p.stillT > 1) {
         pc.pocketDone = true; praise("Snyggt fickparkerat!"); G.finishT = G.t + 1.5;
-      } else if (p.s > a0 && p.s < a1 && p.d > 2.3 && p.stillT > 1.5 && !straight && !pc.pocketHint) { pc.pocketHint = true; say("Nästan! Räta upp bilen så den står parallellt med kanten."); }
+      } else if (p.s > a0 && p.s < a1 && p.d > 2.15 && p.stillT > 1.5 && !straight && !pc.pocketHint) { pc.pocketHint = true; say("Nästan! Räta upp bilen så den står parallellt med kanten."); }
+      else if (p.s > a0 && p.s < a1 && p.d > 1.1 && p.d <= 2.15 && p.stillT > 1.5 && !pc.pocketInHint) { pc.pocketInHint = true; say("Lite närmare kanten till höger så står du inne i luckan."); }
       if (t > pc.len - 6 && !pc.pocketDone) { pc.pocketDone = true; fault("park:" + pc.index, "Vi hann inte fickparkera. Prova igen, stanna bredvid bilen framför luckan och backa in.", false); G.finishT = G.t + 1; }
     }
     // Halkbana: cones pop up in our lane.
@@ -2000,7 +2004,9 @@
       pc.popV = p.v * KMH;
     }
     if (st.popup && pc.popOn && !pc.popDone && p.s > pc.s0 + st.popup.s + 3) {
-      pc.popDone = true; praise("Bra undanmanöver! I " + Math.round(pc.popV) + " km/h på halt underlag krävs det mycket plats.");
+      pc.popDone = true;
+      if (!G.crashed && !G.faults.some(function (f) { return f.kind === "crash" && /hindret/i.test(f.title); }))
+        praise("Bra undanmanöver! I " + Math.round(pc.popV) + " km/h på halt underlag krävs det mycket plats.");
     }
     // Brake test: how far the car slides compared with a dry road.
     if (st.brakeTest) {
@@ -2011,6 +2017,9 @@
         bt.done = true;
         var real = p.s - bt.s0, dry = bt.v0 * bt.v0 / (2 * 7.5);
         say("Bromssträckan blev " + Math.round(real) + " meter från " + Math.round(bt.v0 * KMH) + " km/h. På torr asfalt hade den varit ungefär " + Math.round(dry) + " meter.", "good");
+      } else if (bt.said && !bt.done && !bt.miss && t > pc.len - 8) {
+        bt.miss = true;
+        say("Du missade att bromsa helt still i bromsövningen.", "warn");
       }
     }
     // Puddles: too fast and the tyres float on the water.
@@ -2495,8 +2504,8 @@
     if (n.kind === "moose" || n.kind === "child") {
       if (!n.done && (n.vu < 0 ? n.u < -9 : n.u > 4)) {
         n.done = true;
-        if (n.kind === "moose" && !G.faults.some(function (f) { return f.kind === "crash" && /älg/i.test(f.text); })) praise("Bra reagerat! Älgen kom över vägen.");
-        else if (n.kind === "child" && !G.faults.some(function (f) { return f.kind === "crash" && /barn/i.test(f.text); })) praise("Bra! Barn kan springa ut mellan parkerade bilar.");
+        if (n.kind === "moose" && !G.crashed && !G.faults.some(function (f) { return f.kind === "crash" && /älg/i.test(f.title); })) praise("Bra reagerat! Älgen kom över vägen.");
+        else if (n.kind === "child" && !G.crashed && !G.faults.some(function (f) { return f.kind === "crash" && /barn/i.test(f.title); })) praise("Bra! Barn kan springa ut mellan parkerade bilar.");
       }
     }
     if (n.u < -14 || n.u > 18) n.gone = true;
@@ -2529,30 +2538,39 @@
         var box = { x: tp.x, y: tp.y, a: tp.a, hl: 6, hw: 1.6 };
         for (var k = 0; k < (n.cars || 4); k++) {
           box.x = tp.x - Math.sin(tp.a) * k * 13.5; box.y = tp.y + Math.cos(tp.a) * k * 13.5;
-          if (overlap(me, box)) crash(n.kind === "tram" ? "Du krockade med spårvagnen!" : "Du krockade med tåget!", "npc:" + n.id);
+          if (overlap(me, box)) { crash(n.kind === "tram" ? "Du krockade med spårvagnen!" : "Du krockade med tåget!"); return; }
         }
         continue;
       }
       if (overlap(me, boxOf(n, npcPose(n)))) {
         var what = { ped: "en gående", stroll: "en gående", cyclist: "en cyklist", cone: "hindret", officer: "polisen", police: "polisbilen", bike: "en cyklist", horse: "hästen", child: "ett barn", moose: "en älg", bus: "bussen", truck: "lastbilen", amb: "ambulansen", tractor: "traktorn" }[n.kind] || "en bil";
-        crash("Krock med " + what + "!", "npc:" + n.id);
+        crash("Krock med " + what + "!");
+        return;
+      }
+    }
+    var MA = mapArea();
+    if (MA) {
+      var hl = CAR.hl - 0.15, hw = CAR.hw - 0.1;
+      var pts = [p, toG(p, hw, hl), toG(p, -hw, hl), toG(p, hw, -hl), toG(p, -hw, -hl)];
+      var hs = mapHousesNear(MA, p.x, p.y, 40);
+      for (var hi = 0; hi < hs.length; hi++) {
+        var h = hs[hi];
+        for (var pi = 0; pi < pts.length; pi++) {
+          var q = pts[pi];
+          if (!onRealAsphalt(MA, q.x, q.y, 0.15) && nearHouse(h, q, 0.25)) { crash("Du körde in i ett hus!"); return; }
+        }
       }
     }
   }
   // Set NO_CRASH to true to switch every collision/curb warning off completely.
   var NO_CRASH = false;
-  // Collisions and driving onto curbs/off-road warn loudly and record a serious fault for the
-  // result screen, but never stop or abort the run so the driver can steer back and keep going.
-  function crash(text, key) {
-    if (NO_CRASH || G.over) return;
-    var k = key || text;
-    if (!G.hitAt) G.hitAt = {};
-    if (G.t - (G.hitAt[k] || -99) < 2.6) return;
-    G.hitAt[k] = G.t;
-    if (Math.abs(G.p.v) > 2) G.p.v *= 0.65;
+  // Collisions and off-road stops the run so the driver can see what happened and press Backspace to rewind 5 s.
+  function crash(text) {
+    if (NO_CRASH || G.over || G.crashed) return;
+    G.crashed = true; G.p.v = 0;
     G.faults.push({ title: text, info: FAULT_INFO.crash, serious: true, kind: "crash", t: G.t });
-    if (!G.lesson.exam) say(text, "bad", true);
-    flash("on"); beep(140, 0.28, 0.06); shake("big");
+    say(text, "bad", true); flash("on"); beep(110, 0.5, 0.08); shake("big");
+    G.finishT = G.t + 1.6;
   }
 
   // ---------- drawing ----------
@@ -2578,20 +2596,41 @@
       if (b > a) ctx.fillRect(u - width / 2, -b, width, b - a);
     }
   }
-  // Faint speckles on the grass, like the situation pictures; one tile is 10 m.
-  var speckle = null;
+  // Faint speckles and subtle grass variation, like the situation pictures; one tile is 10 m.
+  var speckle = null, asphPats = {};
   function speckles(c2, x, y, w, h) {
     if (!speckle) {
       var cv2 = document.createElement("canvas"); cv2.width = cv2.height = 128;
       var x2 = cv2.getContext("2d"), r = rng(7);
-      for (var i = 0; i < 260; i++) {
-        x2.fillStyle = r() < 0.5 ? "rgba(255,255,255,0.10)" : "rgba(0,40,0,0.10)";
-        x2.fillRect(Math.floor(r() * 128), Math.floor(r() * 128), 2, 2);
+      for (var p = 0; p < 18; p++) {
+        x2.fillStyle = r() < 0.5 ? "rgba(255,255,255,0.035)" : "rgba(0,30,0,0.045)";
+        x2.beginPath(); x2.arc(r() * 128, r() * 128, 6 + r() * 12, 0, Math.PI * 2); x2.fill();
+      }
+      for (var i = 0; i < 320; i++) {
+        x2.fillStyle = r() < 0.5 ? "rgba(255,255,255,0.11)" : "rgba(0,40,0,0.11)";
+        x2.fillRect(Math.floor(r() * 128), Math.floor(r() * 128), r() < 0.3 ? 1.5 : 2, r() < 0.3 ? 3 : 2);
       }
       speckle = c2.createPattern(cv2, "repeat");
       if (speckle.setTransform && window.DOMMatrix) speckle.setTransform(new DOMMatrix().scale(10 / 128));
     }
     c2.fillStyle = speckle; c2.fillRect(x, y, w, h);
+  }
+  // Subtle mineral asphalt grain (plus wet/frost variants) for realistic 3D road surfaces.
+  function asphPattern(c2, w) {
+    var k = w === "rain" ? "rain" : w === "ice" ? "ice" : w === "snow" ? "snow" : "dry";
+    if (asphPats[k]) return asphPats[k];
+    var cv2 = document.createElement("canvas"); cv2.width = cv2.height = 128;
+    var x2 = cv2.getContext("2d"), r = rng(k === "rain" ? 29 : k === "ice" ? 41 : 17);
+    for (var i = 0; i < 900; i++) {
+      var light = r() < (k === "ice" ? 0.65 : 0.45);
+      x2.fillStyle = k === "ice" ? (light ? "rgba(235,245,255,0.14)" : "rgba(40,58,76,0.12)")
+        : k === "rain" ? (light ? "rgba(180,195,210,0.08)" : "rgba(12,16,22,0.14)")
+        : (light ? "rgba(255,255,255,0.065)" : "rgba(0,0,0,0.08)");
+      x2.fillRect(Math.floor(r() * 128), Math.floor(r() * 128), 1.5, 1.5);
+    }
+    var pat = c2.createPattern(cv2, "repeat");
+    if (pat.setTransform && window.DOMMatrix) pat.setTransform(new DOMMatrix().scale(2.4 / 128));
+    return (asphPats[k] = pat);
   }
   function framePiece(P) { ctx.save(); ctx.translate(P.x, P.y); ctx.rotate(P.a); }
   // A bending road is drawn as straight bits, each cut off where it meets the next along the line
@@ -2665,7 +2704,7 @@
   }
   function drawRoadGroundL(pc) {
     var st = pc.st;
-    var L = pc.len;
+    var L = st.finish && !st.real && pc.kind === "road" ? pc.len + 55 : pc.len;
     (st.bridges || []).forEach(function (b) {
       var e = bridgeEdges(pc);
       rect("#a19f97", e[0], e[1], b[0], b[1]);
@@ -2703,10 +2742,21 @@
       if (st.dec) { taper2(4.3, st.dec[0] - 50, st.dec[0], 5.25); rect(COL.asph, 4.3, 5.25, st.dec[0], mvEnd);
         // the ramp bends off to the right past the deceleration lane while keeping asphalt under the car during finish
         ctx.fillStyle = COL.asph; ctx.beginPath(); ctx.moveTo(1.75, -st.dec[1]); ctx.lineTo(5.25, -st.dec[1]); ctx.lineTo(30, -st.dec[1] - 60); ctx.lineTo(24, -st.dec[1] - 62); ctx.closePath(); ctx.fill(); }
+      if (painting3d) {
+        var patMv = asphPattern(ctx, G.lesson.weather);
+        rect(patMv, -6.0, 4.3, 0, mvEnd); rect(patMv, -21.3, -10.7, 0, mvEnd);
+        [-0.6, 0.6, -4.1, -2.9].forEach(function (tu) { rect("rgba(0,0,0,0.055)", tu - 0.25, tu + 0.25, 0, mvEnd); });
+      }
     } else {
+      var roadEnd = st.finish && !st.real ? L + 55 : L;
       var er = eR(pc) + (pc.parking ? 2.5 : 0), el = eL(pc);
-      rect(COL.asph, el, er, 0, L);
-      if (pc.env === "stad" && !st.noWalk) { rect(COL.curb, er, er + 0.2, 0, L); rect(COL.curb, el - 0.2, el, 0, L); }
+      rect(COL.asph, el, er, 0, roadEnd);
+      if (painting3d) {
+        rect(asphPattern(ctx, G.lesson.weather), el, er, 0, roadEnd);
+        [-0.6, 0.6].forEach(function (tu) { if (tu > el && tu < er) rect("rgba(0,0,0,0.055)", tu - 0.25, tu + 0.25, 0, roadEnd); });
+        if (st.opp !== 0 && -3.5 > el) [-4.1, -2.9].forEach(function (tu) { if (tu > el) rect("rgba(0,0,0,0.05)", tu - 0.25, tu + 0.25, 0, roadEnd); });
+      }
+      if (pc.env === "stad" && !st.noWalk) { rect(COL.curb, er, er + 0.2, 0, roadEnd); rect(COL.curb, el - 0.2, el, 0, roadEnd); }
     }
   }
   function taper(u0, w0, w1, uEnd) { ctx.fillStyle = COL.asph; ctx.beginPath(); ctx.moveTo(4.3, -w0); ctx.lineTo(u0, -w0); ctx.lineTo(uEnd, -w1); ctx.closePath(); ctx.fill(); }
@@ -2737,18 +2787,21 @@
       ctx.fillStyle = "#c9c9c4"; ctx.fillRect(-8.4, -mvEnd, 0.25, mvEnd);   // guard rail
       if (st.acc) { ctx.fillStyle = COL.asph; ctx.fillRect(1.6, -st.acc, 0.6, st.acc); dashes(1.75, 0, st.acc, 1, 2, 0.3, ph); }
       if (st.dec) { ctx.fillStyle = COL.asph; ctx.fillRect(1.6, -st.dec[1], 0.6, st.dec[1] - st.dec[0]); dashes(1.75, st.dec[0], st.dec[1], 1, 2, 0.3, ph);
-        ctx.fillStyle = COL.paint; ctx.fillRect(5.0, -mvEnd, 0.2, mvEnd - st.dec[0]); }
+        ctx.fillStyle = COL.paint; ctx.fillRect(5.05, -st.dec[1], 0.2, st.dec[1] - st.dec[0]);
+        ctx.strokeStyle = COL.paint; ctx.lineWidth = 0.2; ctx.lineCap = "butt";
+        ctx.beginPath(); ctx.moveTo(5.15, -st.dec[1]); ctx.lineTo(29.9, -st.dec[1] - 60);
+        ctx.moveTo(1.85, -st.dec[1]); ctx.lineTo(24.1, -st.dec[1] - 62); ctx.stroke(); }
       return;
     }
-    var land = pc.env !== "stad";
+    var land = pc.env !== "stad", roadEnd = st.finish && !st.real ? L + 55 : L;
     // Centre line: mittlinje 3+9 outside built-up areas, 3+3 in them; varningslinje 9+3 before a junction; heldragen where marked.
-    var warnFrom = pc.warnEnd ? Math.max(0, L - 45) : L;
+    var warnFrom = pc.warnEnd ? Math.max(0, L - 45) : roadEnd;
     if (pc.center !== "none") {
-      if (pc.center === "solid") rect(COL.paint, -1.85, -1.65, 0, L);
+      if (pc.center === "solid") rect(COL.paint, -1.85, -1.65, 0, roadEnd);
       else {
         var segs = [], last = 0;
-        pc.solid.slice().sort(function (a, b) { return a[0] - b[0]; }).forEach(function (sg) { if (sg[0] > last) segs.push([last, sg[0]]); rect(COL.paint, -1.85, -1.65, sg[0], Math.min(L, sg[1])); last = sg[1]; });
-        if (last < L) segs.push([last, L]);
+        pc.solid.slice().sort(function (a, b) { return a[0] - b[0]; }).forEach(function (sg) { if (sg[0] > last) segs.push([last, sg[0]]); rect(COL.paint, -1.85, -1.65, sg[0], Math.min(roadEnd, sg[1])); last = sg[1]; });
+        if (last < roadEnd) segs.push([last, roadEnd]);
         segs.forEach(function (sg) {
           var a = sg[0], b = Math.min(sg[1], warnFrom);
           if (b > a) dashes(-1.75, a, b, 3, land ? 9 : 3, 0.12, ph);
@@ -2764,11 +2817,19 @@
     }
     // A second lane each way (real streets with st.my / st.opp): dashed lane divider between lanes,
     // including 2-lane one-way streets (st.my === 2 && !st.opp) and crisp double centre line on 4-lane roads.
-    if (st.my === 2 && st.opp) dashes(1.75, 0, L, 3, land ? 9 : 3, 0.14, ph);
-    if (st.my === 2 && !st.opp) dashes(-1.75, 0, L, 3, land ? 9 : 3, 0.14, ph);
-    if (st.opp === 2) dashes(-5.25, 0, L, 3, land ? 9 : 3, 0.14, ph);
-    if (st.my === 2 && st.opp === 2) { rect(COL.paint, -1.96, -1.84, 0, L); rect(COL.paint, -1.66, -1.54, 0, L); }
-    if (land || st.arterial) { dashes(er - 0.15, 0, L, 1, 2, 0.11, ph); dashes(el + 0.15, 0, L, 1, 2, 0.11, ph); }
+    if (st.my === 2 && st.opp) dashes(1.75, 0, roadEnd, 3, land ? 9 : 3, 0.14, ph);
+    if (st.my === 2 && !st.opp) dashes(-1.75, 0, roadEnd, 3, land ? 9 : 3, 0.14, ph);
+    if (st.opp === 2) dashes(-5.25, 0, roadEnd, 3, land ? 9 : 3, 0.14, ph);
+    if (st.my === 2 && st.opp === 2) { rect(COL.paint, -1.96, -1.84, 0, roadEnd); rect(COL.paint, -1.66, -1.54, 0, roadEnd); }
+    if (land || st.arterial) { dashes(er - 0.15, 0, roadEnd, 1, 2, 0.11, ph); dashes(el + 0.15, 0, roadEnd, 1, 2, 0.11, ph); }
+    if (G_NIGHT && painting3d && pc.env === "stad") {
+      var lx = er + (pc.parking ? 2.5 : 0) - 0.8;
+      for (var lw = 12; lw < L - 8; lw += 32) {
+        var lg = ctx.createRadialGradient(lx, -lw, 0.4, lx, -lw, 8.5);
+        lg.addColorStop(0, "rgba(255,220,145,0.28)"); lg.addColorStop(1, "rgba(255,220,145,0)");
+        ctx.fillStyle = lg; ctx.beginPath(); ctx.arc(lx, -lw, 8.5, 0, Math.PI * 2); ctx.fill();
+      }
+    }
     if (st.zebra && st.zebra.bike) {
       // Cykelöverfart: a row of squares on each side of the crossing, the bike path in red.
       var cw = st.zebra.s;
@@ -3370,7 +3431,7 @@
   var navHintEl = document.getElementById("navHint"), nhArr = document.getElementById("nhArr"), nhMain = document.getElementById("nhMain"), nhRule = document.getElementById("nhRule");
   var CTRL_LABEL = { hoger: "Högerregeln", stopp: "Stopplikt", vaj: "Väjningsplikt", huvud: "Huvudled", ljus: "Trafikljus", utfart: "Utfart · väjningsplikt" };
   function drawNavHint() {
-    if (!G || G.gps || G.lesson.exam) { navHintEl.hidden = true; return; }
+    if (!G || G.gps || G.lesson.exam || G.lesson.id === "skyltar") { navHintEl.hidden = true; return; }
     var pend = G.course.pending;
     if (!pend || pend.s0 - G.p.s > 160) { navHintEl.hidden = true; G.nhKey = null; return; }
     var arr, main, rule;
@@ -3415,10 +3476,15 @@
     var bl = G.manual ? hud.kl : hud.bl, br = G.manual ? hud.kr : hud.br;
     hud.bl.classList.toggle("on", !G.manual && G.p.blink < 0); hud.br.classList.toggle("on", !G.manual && G.p.blink > 0);
     bl.classList.toggle("on", G.p.blink < 0); br.classList.toggle("on", G.p.blink > 0);
+    if (hud.gear) {
+      var showGear = !!G.manual && !store.view3d;
+      hud.gear.hidden = !showGear;
+      if (showGear) { hud.gear.textContent = G.p.gear || "D"; hud.gear.classList.toggle("rev", G.p.gear === "R"); }
+    }
     if (G.p.blink && on !== G.lastOn) tick();
     G.lastOn = on;
   }
-  var hud = { street: document.getElementById("street"), speed: document.getElementById("speed"), limit: document.getElementById("limit"), l: document.getElementById("hudL"), r: document.getElementById("hudR"),
+  var hud = { street: document.getElementById("street"), speed: document.getElementById("speed"), limit: document.getElementById("limit"), gear: document.getElementById("hudGear"), l: document.getElementById("hudL"), r: document.getElementById("hudR"),
     bl: document.getElementById("bl"), br: document.getElementById("br"), kl: document.getElementById("kl"), kr: document.getElementById("kr") };
 
   function updateCam(dt) {
@@ -3455,6 +3521,11 @@
       revEl.hidden = !revBoxShow;
       revEl.classList.toggle("rev", G.p.gear === "R");
       if (revBoxShow) {
+        if (window.innerWidth <= 560 && !sayEl.hidden) {
+          revEl.style.top = Math.max(86, sayEl.offsetTop + sayEl.offsetHeight + 8) + "px";
+        } else {
+          revEl.style.top = "";
+        }
         var rTag = document.getElementById("revTag"), rDist = document.getElementById("revDist");
         if (rTag) rTag.textContent = G.p.gear === "R" ? "📷 BACKKAMERA · R" : "📷 BACKKAMERA";
         var rd = G.rearObs ? G.rearObs.d : 99;
@@ -3474,6 +3545,7 @@
   // ---------- screens ----------
   function show(id) {
     ["menu", "game", "paused", "result", "place", "gpsPick", "spawnPick"].forEach(function (s) { document.getElementById(s).hidden = s !== id && !(id === "paused" && s === "game") && !(id === "result" && s === "game"); });
+    var el = document.getElementById(id); if (el) el.scrollTop = 0;
     if (id === "game") resize();
   }
   function pause() { if (!G || G.over) return; G.paused = true; document.getElementById("endRun").hidden = !G.lesson.endless; keys.gas = keys.brake = keys.left = keys.right = false; if (window.speechSynthesis) speechSynthesis.cancel(); siren(0); show("paused"); }
@@ -3494,11 +3566,12 @@
         targetPc.npcs = [];
       }
     } else {
-      s = Math.max(pc.s0 + 2, fr ? fr.p.s : p.s - 25);
+      var rawS = fr ? Math.min(fr.p.s, Math.max(pc.s0 + 2, p.s - 2)) : p.s - 25;
+      s = clamp(rawS, pc.s0 + 2, Math.max(pc.s0 + 2, course.endS - 4));
     }
     var pose = course.poseAt(s);
     p.s = s; p.d = 0; p.td = 0; p.v = 0; p.steer = 0; p.gear = "D"; p.blink = 0;
-    p.stillT = 0; p.overT = 0; p.closeT = 0; p.leftT = 0; G.lane = null; G.prevS = s;
+    p.stillT = 0; p.overT = 0; p.closeT = 0; p.leftT = 0; G.lane = null; G.prevS = s; G.hitAt = {};
     p.x = pose.x; p.y = pose.y; p.a = pose.a;
     G.cam.x = pose.x; G.cam.y = pose.y; G.cam.a = pose.a;
     // Remove crash fault and clear moving NPCs right next to the restored position.
@@ -3717,8 +3790,13 @@
     document.getElementById("optSteer").value = store.steer === "auto" || store.steer === "tilt" ? store.steer : "manual";
     document.getElementById("optWalkers").value = String(store.walkers || 0);
     document.getElementById("pad").hidden = false;
+    syncVoiceBox();
   }
-  document.getElementById("optVoice").addEventListener("change", function (e) { store.voice = e.target.checked; saveStore(); if (store.voice) speak("Hej! Jag är din lärare."); });
+  function syncVoiceBox() {
+    var vb = document.getElementById("voiceBox");
+    if (vb) vb.hidden = !store.voice || !(window.ROST && window.ROST.available);
+  }
+  document.getElementById("optVoice").addEventListener("change", function (e) { store.voice = e.target.checked; saveStore(); syncVoiceBox(); if (store.voice) speak("Hej! Jag är din lärare."); });
   if (window.ROST) {
     window.ROST.bindUI({
       box: document.getElementById("voiceBox"),
@@ -3881,7 +3959,7 @@
   ];
   function spBg() { return SP_BG[(store.spawnBg || 0) % SP_BG.length]; }
   function spShowBg() {
-    document.getElementById("spawnBg").textContent = spBg().name;
+    document.getElementById("spawnBg").textContent = "Karta: " + spBg().name + " ↻";
     document.getElementById("spawnCredit").textContent = spBg().credit + " · Kartdata © OpenStreetMap-bidragsgivare";
   }
   function spTileKey(layer, z, x, y) { return layer + "/MapServer/tile/" + z + "/" + y + "/" + x; }
@@ -3908,18 +3986,18 @@
     spCtx.setTransform(spDpr, 0, 0, spDpr, 0, 0);
     spCtx.fillStyle = "#1b2229"; spCtx.fillRect(0, 0, spW, spH);
     spCtx.translate(spW / 2, spH / 2); spCtx.scale(sc, sc); spCtx.translate(-c.x, -c.y);
-    var hw = spW / 2 / sc, hh = spH / 2 / sc;
+    var hw = spW / 2 / sc, hh = spH / 2 / sc, pad = Math.max(1, 1.5 / sc);
     var x0 = Math.floor((c.x - hw) / 256), x1 = Math.floor((c.x + hw) / 256), y0 = Math.max(0, Math.floor((c.y - hh) / 256)), y1 = Math.min(n - 1, Math.floor((c.y + hh) / 256));
     spBg().layers.forEach(function (layer) {
       for (var tx = x0; tx <= x1; tx++) for (var ty = y0; ty <= y1; ty++) {
         var wx = ((tx % n) + n) % n, im = spTile(layer, tz, wx, ty);
-        if (im) { spCtx.drawImage(im, tx * 256, ty * 256, 256.5, 256.5); continue; }
+        if (im) { spCtx.drawImage(im, tx * 256, ty * 256, 256 + pad, 256 + pad); continue; }
         // While a tile loads, a bigger one from further out stands in, so the map is never blank.
         for (var up = 1; up <= 3 && tz - up >= 0; up++) {
           var f = Math.pow(2, up), p = spTiles[spTileKey(layer, tz - up, Math.floor(wx / f), Math.floor(ty / f))];
           if (p && p.ok) {
             var s = 256 / f;
-            spCtx.drawImage(p, (wx % f) * s, (ty % f) * s, s, s, tx * 256, ty * 256, 256.5, 256.5); break;
+            spCtx.drawImage(p, (wx % f) * s, (ty % f) * s, s, s, tx * 256, ty * 256, 256 + pad, 256 + pad); break;
           }
         }
       }
@@ -3936,17 +4014,18 @@
     });
     return best;
   }
-  function spInfo() {
+  function spInfo(immediate) {
     clearTimeout(spInfoT);
-    spInfoT = setTimeout(function () {
+    var run = function () {
       var h = spHome();
       if (!h) { spMsg(sp.z < 13 ? "Zooma in där du vill börja köra." : "Vägarna här hämtas från internet när du trycker på Kör, det kan ta upp till en minut."); return; }
-      if (!homeAreas[h.id]) { spMsg(HOMES[h.id].name + ": du startar direkt."); withHome(h.id, "spawnMsg", spInfo); return; }
+      if (!homeAreas[h.id]) { spMsg(HOMES[h.id].name + ": du startar direkt."); withHome(h.id, "spawnMsg", function () { spInfo(true); }); return; }
       var s = window.RIKTIG.nearStreet(homeAreas[h.id], h.x, h.y);
       if (!s) spMsg(HOMES[h.id].name + ": du startar direkt.");
       else if (s.d > 120) spMsg("Ingen bilväg precis här. Du börjar på närmaste" + (s.name ? ", " + s.name : "") + ", " + Math.round(s.d / 10) * 10 + " m bort.");
       else spMsg("Du börjar på " + (s.name || "gatan vid nålen") + ".");
-    }, 250);
+    };
+    if (immediate) run(); else spInfoT = setTimeout(run, 250);
   }
   function spMoved() { spDirty = true; spInfo(); }
   function spZoom(f, sx, sy) {
@@ -4289,7 +4368,7 @@
       steps: [
         { type: "road", env: "stad", limit: 50, len: 180, signs: [{ s: 8, speed: 50 }],
           say: [[0, "Nu kör vi i mörker. I stan räcker halvljuset, gatlyktorna lyser upp."],
-                [80, "Utanför stan kan du slå på helljuset med H, eller den gula knappen. Men blända av när du möter någon."]] },
+                [80, "Utanför stan kan du slå på helljuset " + (touchUI ? "med den gula knappen" : "med H") + ". Men blända av när du möter någon."]] },
         { type: "road", env: "land", limit: 70, len: 420, signs: [{ s: 4, code: "E6" }, { s: 10, speed: 70 }], oncoming: [60, 230],
           say: [[14, "Nu är vi ute på landsvägen. Använd helljus när det är fritt."]] },
         { type: "road", len: 360, darkWalker: { s: 180 }, oncoming: [250],

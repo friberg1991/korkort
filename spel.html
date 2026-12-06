@@ -174,6 +174,8 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
 .blink { font-size: 22px; color: #3a4148; width: 22px; text-align: center; }
 .blink.on { color: #ffa61e; }
 #faults { font-size: 13px; color: var(--dim); min-width: 40px; }
+#hudGear { padding: 2px 7px; border-radius: 7px; background: rgba(12,210,157,0.2); color: #0cd29d; font-size: 14px; font-weight: 800; }
+#hudGear.rev { background: rgba(255,192,64,0.24); color: var(--gold); }
 #pause { position: absolute; right: 10px; bottom: calc(205px + env(safe-area-inset-bottom)); width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: rgba(13,18,23,0.8); font-size: 15px; font-weight: 800; }
 #view { position: absolute; right: 10px; bottom: calc(257px + env(safe-area-inset-bottom)); width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: rgba(13,18,23,0.8); font-size: 14px; font-weight: 800; }
 #camBtn { display: none; position: absolute; right: 10px; bottom: calc(309px + env(safe-area-inset-bottom)); width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: rgba(13,18,23,0.8); font-size: 18px; padding: 0; }
@@ -190,6 +192,16 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
 #revCam .rc-dist.bad { color: #ff6b63; }
 #revClose { width: 22px; height: 22px; border-radius: 6px; border: 1px solid var(--line); background: rgba(255,255,255,0.08); font-size: 12px; line-height: 1; padding: 0; pointer-events: auto; }
 #revFeed { width: 100%; aspect-ratio: 16 / 10; background: transparent; }
+@media (max-width: 560px) {
+  #revCam { width: min(204px, 46vw); left: 10px; }
+  #game.in3d #pause, #game.in3d #view, #game.in3d #camBtn { width: 38px; height: 38px; right: 8px; font-size: 13px; }
+  body:not(.touch) #game.in3d #pause { bottom: calc(16px + env(safe-area-inset-bottom)); }
+  body:not(.touch) #game.in3d #view { bottom: calc(60px + env(safe-area-inset-bottom)); }
+  body:not(.touch) #game.in3d #camBtn { bottom: calc(104px + env(safe-area-inset-bottom)); }
+  body.touch #game.in3d #pause { bottom: calc(198px + env(safe-area-inset-bottom)); }
+  body.touch #game.in3d #view { bottom: calc(242px + env(safe-area-inset-bottom)); }
+  body.touch #game.in3d #camBtn { bottom: calc(286px + env(safe-area-inset-bottom)); }
+}
 #cv3 { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
 .fact { position: absolute; left: 10px; top: 96px; max-width: min(320px, calc(100% - 80px)); padding: 9px 12px; border-radius: 14px;
   background: rgba(13,18,23,0.82); border: 1px solid rgba(255,192,64,0.35); color: var(--text); font-size: 14px; line-height: 1.35;
@@ -322,6 +334,7 @@ body.calm #flash.on, body.calm #flash.good { box-shadow: none; }
   <button id="view" type="button" aria-label="Byt vy">3D</button>
   <div id="hud">
     <span class="blink" id="hudL">◀</span>
+    <span id="hudGear" hidden>D</span>
     <span id="speed">0</span><span id="kmh">km/h</span>
     <div id="limit">50</div>
     <span class="blink" id="hudR">▶</span>
