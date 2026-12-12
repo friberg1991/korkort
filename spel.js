@@ -398,7 +398,7 @@
     return c;
   }
   function landsNear(A, x0, y0, x1, y1) { return (A.lands || []).filter(function (l) { return l.bb[2] > x0 && l.bb[0] < x1 && l.bb[3] > y0 && l.bb[1] < y1; }); }
-  var LAND = { ind: "#95988e", forest: "#3f632e", scrub: "#53763e", park: "#658c48", field: "#a8b068", parking: "#585d64", water: "#264d63", pitch: "#4d8e3e" };
+  var LAND = { ind: "#95988e", forest: "#3f632e", scrub: "#53763e", park: "#658c48", field: "#a8b068", parking: "#585d64", water: "#1d3c4a", pitch: "#4d8e3e" };
   function drawLands(A, x, y, r) {
     var ls = landsNear(A, x - r, y - r, x + r, y + r);
     ["ind", "field", "park", "scrub", "forest", "parking", "water", "pitch"].forEach(function (k) {
@@ -407,7 +407,37 @@
         ctx.beginPath(); l.pts.forEach(function (q, i) { if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); }); ctx.closePath();
         var fillC = G_SNOW ? (k === "water" ? LAND.water : k === "parking" ? "#686e75" : k === "ind" ? "#b6bbc0" : k === "forest" ? "#4b6250" : "#dde3e8") : LAND[k];
         ctx.fillStyle = fillC; ctx.fill();
-        if (k === "pitch") { ctx.strokeStyle = "rgba(255,255,255,0.8)"; ctx.lineWidth = 0.35; ctx.stroke(); }
+        if (k === "pitch") {
+          ctx.save(); ctx.clip();
+          var P2 = l.pts, bL2 = 0, ang2 = 0;
+          for (var p2i = 0; p2i < P2.length; p2i++) {
+            var p2a = P2[p2i], p2b = P2[(p2i + 1) % P2.length], p2dx = p2b.x - p2a.x, p2dy = p2b.y - p2a.y, p2l = Math.hypot(p2dx, p2dy);
+            if (p2l > bL2) { bL2 = p2l; ang2 = Math.atan2(p2dy, p2dx); }
+          }
+          var p2cx = (l.bb[0] + l.bb[2]) * 0.5, p2cy = (l.bb[1] + l.bb[3]) * 0.5;
+          var ca2 = Math.cos(ang2), sa2 = Math.sin(ang2), fu0 = 1e9, fu1 = -1e9, fv0 = 1e9, fv1 = -1e9;
+          for (var q2i = 0; q2i < P2.length; q2i++) {
+            var q2dx = P2[q2i].x - p2cx, q2dy = P2[q2i].y - p2cy;
+            var fu = q2dx * ca2 + q2dy * sa2, fv = -q2dx * sa2 + q2dy * ca2;
+            if (fu < fu0) fu0 = fu; if (fu > fu1) fu1 = fu; if (fv < fv0) fv0 = fv; if (fv > fv1) fv1 = fv;
+          }
+          if (fu1 - fu0 > 24 && fv1 - fv0 > 14 && !G_SNOW) {
+            ctx.translate(p2cx, p2cy); ctx.rotate(ang2);
+            var pw = fu1 - fu0 - 4, ph = fv1 - fv0 - 4, uc = (fu0 + fu1) * 0.5, vc = (fv0 + fv1) * 0.5;
+            ctx.strokeStyle = "rgba(255,255,255,0.78)"; ctx.lineWidth = 0.25;
+            ctx.strokeRect(uc - pw / 2, vc - ph / 2, pw, ph);
+            ctx.beginPath();
+            ctx.moveTo(uc, vc - ph / 2); ctx.lineTo(uc, vc + ph / 2);
+            ctx.moveTo(uc + Math.min(7.5, ph * 0.16), vc);
+            ctx.arc(uc, vc, Math.min(7.5, ph * 0.16), 0, Math.PI * 2);
+            ctx.stroke();
+            var boxD = Math.min(13, pw * 0.16), boxW = Math.min(28, ph * 0.45);
+            ctx.strokeRect(uc - pw / 2, vc - boxW / 2, boxD, boxW);
+            ctx.strokeRect(uc + pw / 2 - boxD, vc - boxW / 2, boxD, boxW);
+          }
+          ctx.restore();
+          ctx.strokeStyle = "rgba(255,255,255,0.7)"; ctx.lineWidth = 0.35; ctx.stroke();
+        }
         if (k === "water") {
           ctx.save(); ctx.clip();
           var rx0 = Math.max(l.bb[0], x - r), rx1 = Math.min(l.bb[2], x + r), ry0 = Math.max(l.bb[1], y - r), ry1 = Math.min(l.bb[3], y + r);
@@ -545,9 +575,13 @@
         ctx.lineCap = "round"; ctx.lineJoin = "round";
         A.paths.forEach(function (p) {
           if (p.bb[2] < x - r || p.bb[0] > x + r || p.bb[3] < y - r || p.bb[1] > y + r) return;
-          ctx.strokeStyle = p.k === "cycleway" ? "#7a5b54" : "#b8b3a6";
-          ctx.lineWidth = p.k === "cycleway" ? 2.4 : 1.7;
-          ctx.beginPath(); p.pts.forEach(function (q, i) { if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); }); ctx.stroke();
+          ctx.beginPath(); p.pts.forEach(function (q, i) { if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); });
+          if (p.k === "cycleway") {
+            ctx.strokeStyle = G_SNOW ? "#c8cdd3" : "#8a8d86"; ctx.lineWidth = 2.8; ctx.stroke();
+            ctx.strokeStyle = G_SNOW ? "#7a8088" : "#5a5e64"; ctx.lineWidth = 2.2; ctx.stroke();
+          } else {
+            ctx.strokeStyle = G_SNOW ? "#d5dbe0" : "#b8b3a6"; ctx.lineWidth = 1.7; ctx.stroke();
+          }
         });
       }
       if (A.rails && A.rails.length) {
@@ -555,10 +589,6 @@
         A.rails.forEach(function (rl) {
           if (rl.bb[2] < x - r || rl.bb[0] > x + r || rl.bb[3] < y - r || rl.bb[1] > y + r) return;
           ctx.strokeStyle = "#8a8074"; ctx.lineWidth = 4.2;
-          ctx.beginPath(); rl.pts.forEach(function (q, i) { if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); }); ctx.stroke();
-          ctx.strokeStyle = "#3c3f44"; ctx.lineWidth = 1.6;
-          ctx.beginPath(); rl.pts.forEach(function (q, i) { if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); }); ctx.stroke();
-          ctx.strokeStyle = "#8a8074"; ctx.lineWidth = 1.0;
           ctx.beginPath(); rl.pts.forEach(function (q, i) { if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); }); ctx.stroke();
         });
       }
@@ -617,6 +647,18 @@
     });
     ctx.lineCap = "butt"; ctx.lineJoin = "miter";
     if (part && part !== "things") return;
+    if (A.rails && A.rails.length) {
+      ctx.save(); ctx.lineCap = "butt"; ctx.lineJoin = "round";
+      A.rails.forEach(function (rl) {
+        if (rl.bb[2] < x - r || rl.bb[0] > x + r || rl.bb[3] < y - r || rl.bb[1] > y + r) return;
+        ctx.beginPath(); rl.pts.forEach(function (q, i) { if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); });
+        ctx.setLineDash([0.45, 0.95]); ctx.strokeStyle = "#6b5440"; ctx.lineWidth = 2.6; ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.strokeStyle = "#2f3338"; ctx.lineWidth = 1.6; ctx.stroke();
+        ctx.strokeStyle = "#7c766c"; ctx.lineWidth = 1.0; ctx.stroke();
+      });
+      ctx.restore();
+    }
     if (!store.view3d || all) {
       mapParkedNear(A, x, y, r).forEach(function (c) {
         ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.a);
@@ -3170,9 +3212,20 @@
     } else if (pass === 1) {
       disc(COL.asph, 0, 0, g.outer);
       arms.forEach(function (a) { ctx.save(); ctx.rotate((270 - a) * DEG); rect(COL.asph, -HW, HW, -g.arm - (a === 270 ? 0 : ARM), -g.outer + 3); ctx.restore(); });
-      disc(COL.curb, 0, 0, g.island + 0.5); disc(COL.grass, 0, 0, g.island);
-      var tk = Math.min(1, g.island / 7.5);
-      disc(COL.tree, 1.2 * tk, -0.8 * tk, 2.8 * tk); disc(COL.treeLight, 0.6 * tk, -1.4 * tk, 1.5 * tk);
+      if (g.island >= 5) {
+        disc(G_SNOW ? "#989da4" : "#96948c", 0, 0, g.island + 1.35);
+        ctx.strokeStyle = "rgba(40,40,44,0.22)"; ctx.lineWidth = 0.12; ctx.beginPath();
+        for (var ca = 0; ca < Math.PI * 2; ca += Math.PI / 18) {
+          ctx.moveTo(Math.cos(ca) * (g.island + 0.4), Math.sin(ca) * (g.island + 0.4));
+          ctx.lineTo(Math.cos(ca) * (g.island + 1.3), Math.sin(ca) * (g.island + 1.3));
+        }
+        ctx.stroke();
+      }
+      disc(COL.curb, 0, 0, g.island + 0.35); disc(COL.grass, 0, 0, g.island);
+      if (!painting3d) {
+        var tk = Math.min(1, g.island / 7.5);
+        disc(COL.tree, 1.2 * tk, -0.8 * tk, 2.8 * tk); disc(COL.treeLight, 0.6 * tk, -1.4 * tk, 1.5 * tk);
+      }
     } else {
       arms.forEach(function (a) {
         ctx.save(); ctx.rotate((270 - a) * DEG);

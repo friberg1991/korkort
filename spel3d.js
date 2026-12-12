@@ -363,13 +363,6 @@
       cockpit.add(mesh(box(0.08, 0.07, 1.62), trim, x + s * 0.04, 0.31, 0.19));                                      // roof rail
     });
     cockpit.add(mesh(box(2.0, 0.06, 0.08), trim, 0.35, 0.31, -0.62));      // top of the windscreen
-    var stCv = document.createElement("canvas"); stCv.width = 4; stCv.height = 64;
-    var stX = stCv.getContext("2d"), stG = stX.createLinearGradient(0, 0, 0, 64);
-    stG.addColorStop(0, "rgba(12,22,32,0.34)"); stG.addColorStop(0.6, "rgba(12,22,32,0.12)"); stG.addColorStop(1, "rgba(12,22,32,0)");
-    stX.fillStyle = stG; stX.fillRect(0, 0, 4, 64);
-    var stTex = new T.CanvasTexture(stCv);
-    var tint = inMat(new T.MeshBasicMaterial({ map: stTex, transparent: true, depthWrite: false }));
-    var band = new T.Mesh(new T.PlaneGeometry(1.92, 0.15), tint); band.position.set(0.35, 0.24, -0.665); band.rotation.x = 0.74; cockpit.add(band);
     cockpit.add(mesh(box(2.0, 0.06, 0.08), trim, 0.35, 0.31, 0.98));       // top of the rear window
     cockpit.add(mesh(box(2.0, 0.04, 1.62), liner, 0.35, 0.35, 0.19));      // roof lining
     cockpit.add(mesh(box(1.9, 0.03, 0.45), cSoft(0x1d2023), 0.35, -0.21, 1.42));   // shelf under the rear window
@@ -952,9 +945,9 @@
       var wg = new T.BufferGeometry(), wn = [];
       for (var wi = 0; wi < watPos.length; wi += 3) wn.push(0, 1, 0);
       wg.setAttribute("position", new T.Float32BufferAttribute(watPos, 3)); wg.setAttribute("normal", new T.Float32BufferAttribute(wn, 3));
-      mapRoads.push(new T.Mesh(wg, new T.MeshPhongMaterial({ color: 0x264d63, specular: 0x8ab4d0, shininess: 65, side: T.DoubleSide })));
+      mapRoads.push(new T.Mesh(wg, new T.MeshPhongMaterial({ color: 0x1d3c4a, specular: 0x5c8296, shininess: 45, side: T.DoubleSide })));
     }
-    if (cyc.length) mapRoads.push(flatMesh(cyc, "#7a5b54"));
+    if (cyc.length) mapRoads.push(flatMesh(cyc, "#5a5e64"));
     if (foot.length) mapRoads.push(flatMesh(foot, "#b8b3a6"));
     if (rbal.length) mapRoads.push(flatMesh(rbal, "#8a8074"));
     if (rail.length) mapRoads.push(flatMesh(rail, "#3c3f44"));
@@ -1084,7 +1077,7 @@
         }
         // Facade walls split into realistic bays & floors; narrow walls or shed short walls stay blind (no squished windows).
         var blind = l < 2.2 || (isShed && l < 3.4);
-        var bays = blind ? 1 : Math.max(1, Math.min(24, Math.round(l / (isInd ? 4.2 : 3.2))));
+        var bays = blind ? 1 : Math.max(1, Math.min(24, Math.round(l / (isInd ? 4.2 : 2.7))));
         var u0 = uCell0, u1 = blind ? uBlank1 : uCell1;
         var doorBay = (!isShed && !isChurch && !blind && i === doorEdge) ? Math.floor(bays / 2) : -1;
         for (var f = 0; f < floors; f++) {
@@ -1258,13 +1251,13 @@
         lpos.setXYZ(li, lx * ls, ly * ls, lz * ls);
       }
       lg.computeVertexNormals();
-      var sg2 = new T.ConeGeometry(1, 1, 8, 1, true).toNonIndexed(), spos = sg2.attributes.position;
+      var sg2 = new T.ConeGeometry(1, 1, 10, 1, true).toNonIndexed(), spos = sg2.attributes.position;
       for (var si = 0; si < spos.count; si++) {
         var sx2 = spos.getX(si), sy2 = spos.getY(si), sz2 = spos.getZ(si);
         if (sy2 < 0) {
-          var sIdx = Math.round(Math.atan2(sz2, sx2) * 4 / Math.PI);
-          var sr2 = 1 + ((sIdx & 1) ? 0.14 : -0.10);
-          spos.setXYZ(si, sx2 * sr2, sy2 - 0.08, sz2 * sr2);
+          var sIdx = Math.round(Math.atan2(sz2, sx2) * 5 / Math.PI);
+          var sr2 = 1 + ((sIdx & 1) ? 0.18 : -0.14);
+          spos.setXYZ(si, sx2 * sr2, sy2 - 0.11, sz2 * sr2);
         }
       }
       sg2.computeVertexNormals();
@@ -1278,7 +1271,7 @@
     var greensHi = [0x427032, 0x4f7f3a, 0x5c8c44, 0x457239, 0x386332];
     var brown = new T.Color(0x5e4028), pineLo = new T.Color(0x563824), pineHi = new T.Color(0x9b5632);
     var birchBark = new T.Color(0xe6e2d8), birchBand = new T.Color(0x3a3734);
-    var spruce1 = new T.Color(0x18341c), spruce2 = new T.Color(0x204224), spruce3 = new T.Color(0x28502c), spruce4 = new T.Color(0x315e35);
+    var spruce1 = new T.Color(0x1b371e), spruce2 = new T.Color(0x224325), spruce3 = new T.Color(0x29502c), spruce4 = new T.Color(0x315c34), spruce5 = new T.Color(0x3a683c);
     var pineTop1 = new T.Color(0x244726), pineTop2 = new T.Color(0x315931);
     var birchLo = new T.Color(0x4d7d38), birchMid = new T.Color(0x5e9044), birchHi = new T.Color(0x72a354);
     var bloomCols = [new T.Color(0xf4efe8), new T.Color(0xe9a6b4), new T.Color(0xf2d974)];
@@ -1302,19 +1295,22 @@
       } else if (kind === "spruce") {
         parts = [
           [treeParts.trunk, 1.05, 1.5, 0.75, brown, 0, 0, false],
-          [treeParts.spruce, t.r * 1.04, t.r * 1.9, 1.0 + t.r * 0.95, spruce1, 0, 0, false],
-          [treeParts.spruce, t.r * 0.85, t.r * 1.85, 1.0 + t.r * 1.80, spruce2, 0, 0, false],
-          [treeParts.spruce, t.r * 0.63, t.r * 1.75, 1.0 + t.r * 2.65, spruce3, 0, 0, false],
-          [treeParts.spruce, t.r * 0.39, t.r * 1.45, 1.0 + t.r * 3.45, spruce4, 0, 0, false]
+          [treeParts.spruce, t.r * 1.10, t.r * 1.55, 0.9 + t.r * 0.80, spruce1, 0, 0, false, 0],
+          [treeParts.spruce, t.r * 0.93, t.r * 1.55, 0.9 + t.r * 1.48, spruce2, 0, 0, false, 0.31],
+          [treeParts.spruce, t.r * 0.74, t.r * 1.50, 0.9 + t.r * 2.15, spruce3, 0, 0, false, 0.63],
+          [treeParts.spruce, t.r * 0.54, t.r * 1.40, 0.9 + t.r * 2.80, spruce4, 0, 0, false, 0.94],
+          [treeParts.spruce, t.r * 0.34, t.r * 1.25, 0.9 + t.r * 3.42, spruce5, 0, 0, false, 1.25],
+          [treeParts.crown, t.r * 0.16, t.r * 0.28, 0.9 + t.r * 4.02, spruce5, 0, 0, true]
         ];
       } else if (kind === "pine") {
         var ph = 2.8 + t.r * 1.5;
         parts = [
           [treeParts.trunk, 1.1, ph * 0.45, ph * 0.225, pineLo, 0, 0, false],
           [treeParts.trunk, 0.88, ph * 0.58, ph * 0.72, pineHi, 0, 0, false],
-          [treeParts.crown, t.r * 0.98, t.r * 0.50, ph + t.r * 0.28, pineTop1, 0, 0, true],
-          [treeParts.crown, t.r * 0.74, t.r * 0.42, ph + t.r * 0.52, pineTop2, tc * t.r * 0.35, ts * t.r * 0.35, true],
-          [treeParts.crown, t.r * 0.65, t.r * 0.38, ph + t.r * 0.36, pineTop1, -tc * t.r * 0.38, -ts * t.r * 0.32, true]
+          [treeParts.crown, t.r * 0.94, t.r * 0.68, ph + t.r * 0.32, pineTop1, 0, 0, true],
+          [treeParts.crown, t.r * 0.74, t.r * 0.62, ph + t.r * 0.64, pineTop2, tc * t.r * 0.36, ts * t.r * 0.36, true],
+          [treeParts.crown, t.r * 0.66, t.r * 0.58, ph + t.r * 0.45, pineTop1, -tc * t.r * 0.38, -ts * t.r * 0.32, true],
+          [treeParts.crown, t.r * 0.58, t.r * 0.52, ph + t.r * 0.72, pineTop2, -ts * t.r * 0.26, tc * t.r * 0.30, true]
         ];
       } else if (kind === "birch") {
         var bh = 2.3 + t.r * 0.65;
@@ -1338,11 +1334,14 @@
         ];
       }
       parts.forEach(function (part) {
-        var P2 = part[0].attributes.position.array, N2 = part[0].attributes.normal.array, ao = part[7];
+        var P2 = part[0].attributes.position.array, N2 = part[0].attributes.normal.array, ao = part[7], yaw = part[8] || 0;
+        var yc = Math.cos(yaw), ys = Math.sin(yaw);
         for (var i = 0; i < P2.length; i += 3) {
-          pos.push(t.x + part[5] + P2[i] * part[1], P2[i + 1] * part[2] + part[3], t.y + part[6] + P2[i + 2] * part[1]);
-          nrm.push(N2[i], N2[i + 1], N2[i + 2]);
-          var sh = ao ? (0.78 + (N2[i + 1] + 1) * 0.15 + N2[i] * 0.08) : 1;
+          var rx = P2[i] * yc - P2[i + 2] * ys, rz = P2[i] * ys + P2[i + 2] * yc;
+          var nrx = N2[i] * yc - N2[i + 2] * ys, nrz = N2[i] * ys + N2[i + 2] * yc;
+          pos.push(t.x + part[5] + rx * part[1], P2[i + 1] * part[2] + part[3], t.y + part[6] + rz * part[1]);
+          nrm.push(nrx, N2[i + 1], nrz);
+          var sh = ao ? (0.78 + (N2[i + 1] + 1) * 0.15 + nrx * 0.08) : 1;
           col.push(Math.min(1, Math.max(0, part[4].r * sh)), Math.min(1, Math.max(0, part[4].g * sh)), Math.min(1, Math.max(0, part[4].b * sh)));
         }
       });
@@ -1512,28 +1511,36 @@
   }
   function getSpruceGeo() {
     if (geos.spruceOrg) return geos.spruceOrg;
-    var g = new T.ConeGeometry(1, 1, 8, 1, true).toNonIndexed(), p = g.attributes.position;
+    var g = new T.ConeGeometry(1, 1, 10, 1, true).toNonIndexed(), p = g.attributes.position;
     for (var i = 0; i < p.count; i++) {
       var x = p.getX(i), y = p.getY(i), z = p.getZ(i);
       if (y < 0) {
-        var idx = Math.round(Math.atan2(z, x) * 4 / Math.PI), sr = 1 + ((idx & 1) ? 0.14 : -0.10);
-        p.setXYZ(i, x * sr, y - 0.08, z * sr);
+        var idx = Math.round(Math.atan2(z, x) * 5 / Math.PI), sr = 1 + ((idx & 1) ? 0.18 : -0.14);
+        p.setXYZ(i, x * sr, y - 0.11, z * sr);
       }
     }
     g.computeVertexNormals();
     return (geos.spruceOrg = keep(g));
   }
+  function shrub(x, y, r) {
+    var g = new T.Group(), lg = getLeafGeo();
+    var c1 = mat(snowy ? 0x4b6552 : 0x2f5a26), c2 = mat(snowy ? 0xf2f5f7 : 0x427334);
+    var m1 = mesh(lg, c1, 0, r * 0.34, 0); m1.scale.set(r, r * 0.52, r); g.add(m1);
+    var m2 = mesh(lg, c2, r * 0.42, r * 0.44, -r * 0.22); m2.scale.set(r * 0.65, r * 0.44, r * 0.65); g.add(m2);
+    var m3 = mesh(lg, c1, -r * 0.36, r * 0.38, r * 0.28); m3.scale.set(r * 0.58, r * 0.40, r * 0.58); g.add(m3);
+    return place(g, x, y, Math.random() * 6);
+  }
   function tree(x, y, r) {
     var g = new T.Group();
     g.add(mesh(new T.CylinderGeometry(0.13, 0.24, 1.7, 7), mat(0x5e4028), 0, 0.85, 0));
     if (Math.random() < 0.4) {
-      // A spruce: four stacked organic cones, white tips in winter.
-      var spCols = snowy ? [0x2e4a38, 0x3b5845, 0x4c6b56, 0xf2f5f7] : [0x18341c, 0x204224, 0x28502c, 0x315e35];
+      // A spruce: five yaw-staggered organic tiers, white tips in winter.
+      var spCols = snowy ? [0x2e4a38, 0x3b5845, 0x4c6b56, 0x6b8473, 0xf2f5f7] : [0x1b371e, 0x224325, 0x29502c, 0x315c34, 0x3a683c];
       var sg = getSpruceGeo();
-      for (var k = 0; k < 4; k++) {
-        var cr = r * (1.05 - k * 0.23), ch = r * 1.15;
-        var spM = mesh(sg, mat(spCols[k]), 0, 1.1 + k * r * 0.65 + ch / 2, 0);
-        spM.scale.set(cr, ch, cr); spM.rotation.y = k * 0.35; g.add(spM);
+      for (var k = 0; k < 5; k++) {
+        var cr = r * (1.10 - k * 0.19), ch = r * (1.0 - k * 0.05);
+        var spM = mesh(sg, mat(spCols[k]), 0, 0.9 + k * r * 0.56 + ch / 2, 0);
+        spM.scale.set(cr, ch, cr); spM.rotation.y = k * 0.31; g.add(spM);
       }
       return place(g, x, y, Math.random() * 6);
     }
@@ -1651,12 +1658,12 @@
       else if (d.t === "tree") { var q = pc.at(d.u, d.w); tree(q.x, q.y, d.r * 0.8); }
     });
     if (pc.kind === "round" && !(pc.st.real && pc.st.turn)) {   // a turning area has no island
-      tree(pc.C.x, pc.C.y, 2.4);
-      // A big real roundabout's island gets a ring of trees too, so it does not look bare.
+      shrub(pc.C.x, pc.C.y, 1.6);
+      // Low landscaped shrubs on roundabout islands so cross-roundabout sightlines stay clear.
       var isl = pc.g ? pc.g.island : 0, nt = Math.floor(isl / 3.5);
-      for (var ti = 0; isl > 9 && ti < nt; ti++) {
-        var ta = ti / nt * Math.PI * 2 + 0.4, tr = isl * 0.6;
-        tree(pc.C.x + Math.cos(ta) * tr, pc.C.y + Math.sin(ta) * tr, 1.6 + (ti % 3) * 0.4);
+      for (var ti = 0; isl > 8 && ti < nt; ti++) {
+        var ta = ti / nt * Math.PI * 2 + 0.4, tr = isl * 0.56;
+        shrub(pc.C.x + Math.cos(ta) * tr, pc.C.y + Math.sin(ta) * tr, 1.0 + (ti % 3) * 0.22);
       }
     }
     if (pc.kind === "road" || pc.kind === "mv") roadside(api, pc);
