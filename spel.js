@@ -7,11 +7,11 @@
 "use strict";
 (function () {
   var COL = {
-    grass: "#709c54", grassDark: "#5f8a46", walk: "#c6c2b8", curb: "#aaa69c", asph: "#4c5056", paint: "#f4f4ee",
+    grass: "#5e8242", grassDark: "#4e7037", walk: "#c6c2b8", curb: "#aaa69c", asph: "#4c5056", paint: "#f4f4ee",
     red: "#e03832", blue: "#286ee0", yellow: "#f8c628", silver: "#b0b4ba", grey: "#787c82", white: "#eceef0",
-    green: "#2e9660", orange: "#ffa61e", glass: "#303a4a", tree: "#3f6e30", treeLight: "#4f8a3c",
+    green: "#2e9660", orange: "#ffa61e", glass: "#303a4a", tree: "#365e2a", treeLight: "#487838",
     houses: ["#9c3b32", "#d9be78", "#e0dbd0", "#a85d46", "#8c9ea8", "#cbb99f", "#e6e3da", "#9aa893"],
-    roofs: ["#7a3f30", "#4b5058", "#8f4e37", "#3f454e", "#634036"]
+    roofs: ["#7a3c2c", "#3a3f46", "#8c4a33", "#2f343b", "#5c3b32"]
   };
   var HW = 3.5;            // half width of a two-lane road; a lane is 3.5 m
   var RC = 6;              // corner radius at junctions
@@ -398,16 +398,59 @@
     return c;
   }
   function landsNear(A, x0, y0, x1, y1) { return (A.lands || []).filter(function (l) { return l.bb[2] > x0 && l.bb[0] < x1 && l.bb[3] > y0 && l.bb[1] < y1; }); }
-  var LAND = { ind: "#9a9e8b", forest: "#4e763a", scrub: "#64894b", park: "#79a85b", field: "#b6bd74", parking: "#646970", water: "#336e9e", pitch: "#58a346" };
+  var LAND = { ind: "#95988e", forest: "#3f632e", scrub: "#53763e", park: "#658c48", field: "#a8b068", parking: "#585d64", water: "#264d63", pitch: "#4d8e3e" };
   function drawLands(A, x, y, r) {
     var ls = landsNear(A, x - r, y - r, x + r, y + r);
     ["ind", "field", "park", "scrub", "forest", "parking", "water", "pitch"].forEach(function (k) {
       ls.forEach(function (l) {
         if (l.k !== k) return;
         ctx.beginPath(); l.pts.forEach(function (q, i) { if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); }); ctx.closePath();
-        ctx.fillStyle = LAND[k]; ctx.fill();
+        var fillC = G_SNOW ? (k === "water" ? LAND.water : k === "parking" ? "#686e75" : k === "ind" ? "#b6bbc0" : k === "forest" ? "#4b6250" : "#dde3e8") : LAND[k];
+        ctx.fillStyle = fillC; ctx.fill();
         if (k === "pitch") { ctx.strokeStyle = "rgba(255,255,255,0.8)"; ctx.lineWidth = 0.35; ctx.stroke(); }
-        if (k === "parking") { ctx.strokeStyle = "rgba(255,255,255,0.22)"; ctx.lineWidth = 0.3; ctx.stroke(); }
+        if (k === "water") {
+          ctx.save(); ctx.clip();
+          var rx0 = Math.max(l.bb[0], x - r), rx1 = Math.min(l.bb[2], x + r), ry0 = Math.max(l.bb[1], y - r), ry1 = Math.min(l.bb[3], y + r);
+          ctx.strokeStyle = "rgba(195,222,240,0.08)"; ctx.lineWidth = 0.28; ctx.beginPath();
+          for (var wy = Math.floor(ry0 / 3.5) * 3.5; wy <= ry1; wy += 3.5) {
+            var offW = (Math.round(wy / 3.5) % 2) * 5.5;
+            for (var wx = Math.floor(rx0 / 11) * 11 + offW; wx <= rx1; wx += 11) {
+              ctx.moveTo(wx, wy); ctx.lineTo(wx + 6.5, wy);
+            }
+          }
+          ctx.stroke(); ctx.restore();
+          ctx.strokeStyle = G_SNOW ? "#9ea4aa" : "#8e8c84"; ctx.lineWidth = 1.4; ctx.stroke();
+        }
+        if (k === "parking") {
+          ctx.save(); ctx.clip();
+          if (painting3d) { ctx.fillStyle = asphPattern(ctx, G.lesson.weather); ctx.fillRect(Math.max(l.bb[0], x - r), Math.max(l.bb[1], y - r), Math.min(l.bb[2], x + r) - Math.max(l.bb[0], x - r), Math.min(l.bb[3], y + r) - Math.max(l.bb[1], y - r)); }
+          var bestL = 0, ang = 0, P = l.pts;
+          for (var pi = 0; pi < P.length; pi++) {
+            var pa = P[pi], pb = P[(pi + 1) % P.length], pdx = pb.x - pa.x, pdy = pb.y - pa.y, pl = Math.hypot(pdx, pdy);
+            if (pl > bestL) { bestL = pl; ang = Math.atan2(pdy, pdx); }
+          }
+          var pcx = (l.bb[0] + l.bb[2]) * 0.5, pcy = (l.bb[1] + l.bb[3]) * 0.5;
+          var ca = Math.cos(ang), sa = Math.sin(ang), u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+          for (var qi = 0; qi < P.length; qi++) {
+            var qdx = P[qi].x - pcx, qdy = P[qi].y - pcy;
+            var qu = qdx * ca + qdy * sa, qv = -qdx * sa + qdy * ca;
+            if (qu < u0) u0 = qu; if (qu > u1) u1 = qu; if (qv < v0) v0 = qv; if (qv > v1) v1 = qv;
+          }
+          if (u1 - u0 > 8 && v1 - v0 > 8 && !G_SNOW) {
+            ctx.translate(pcx, pcy); ctx.rotate(ang);
+            ctx.strokeStyle = "rgba(244,244,238,0.42)"; ctx.lineWidth = 0.14; ctx.beginPath();
+            var stepV = 11.5;
+            for (var vr = Math.ceil(v0 / stepV) * stepV; vr < v1 - 2.5; vr += stepV) {
+              ctx.moveTo(u0, vr); ctx.lineTo(u1, vr);
+              for (var ur = Math.ceil(u0 / 2.7) * 2.7; ur <= u1; ur += 2.7) {
+                ctx.moveTo(ur, vr); ctx.lineTo(ur, vr + 5.0);
+              }
+            }
+            ctx.stroke();
+          }
+          ctx.restore();
+          ctx.strokeStyle = G_SNOW ? "#c2c7cd" : "#aba8a0"; ctx.lineWidth = 0.55; ctx.stroke();
+        }
       });
     });
   }
@@ -519,6 +562,42 @@
           ctx.beginPath(); rl.pts.forEach(function (q, i) { if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); }); ctx.stroke();
         });
       }
+      // Urban paved stone aprons around town/commercial buildings and driveways for residential villas.
+      var watAreas = landsNear(A, x - r, y - r, x + r, y + r).filter(function (l) { return l.k === "water"; });
+      mapHousesNear(A, x, y, r, all).forEach(function (h) {
+        if (h.hide && !all) return;
+        var P = h.pts, n = P.length;
+        if (h._area == null) {
+          var ar = 0;
+          for (var hi = 0; hi < n; hi++) { var ha = P[hi], hb = P[(hi + 1) % n]; ar += ha.x * hb.y - hb.x * ha.y; }
+          h._area = Math.abs(ar) / 2; h._sgn = ar > 0 ? 1 : -1;
+        }
+        var big = h._area, bt = h.btype || "";
+        var isUrban = big >= 220 || /^(apartments|office|school|hospital|public|commercial|retail|industrial|warehouse|supermarket)$/.test(bt);
+        if (isUrban) {
+          ctx.beginPath();
+          for (var vi = 0; vi < n; vi++) {
+            var vx = P[vi].x - h.cx, vy = P[vi].y - h.cy, vd = Math.hypot(vx, vy) || 1;
+            var px = P[vi].x + vx / vd * 3.0, py = P[vi].y + vy / vd * 3.0;
+            if (vi) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+          }
+          ctx.closePath();
+          ctx.fillStyle = G_SNOW ? "#d8dde2" : "#b4b1a9"; ctx.fill();
+          ctx.strokeStyle = G_SNOW ? "#c2c7cd" : "#9b9890"; ctx.lineWidth = 0.35; ctx.stroke();
+        } else if (big >= 55 && !/^(garage|garages|shed|carport|outbuilding|church|chapel)$/.test(bt)) {
+          var bestE = null, maxL = 0;
+          for (var ei = 0; ei < n; ei++) {
+            var ea = P[ei], eb = P[(ei + 1) % n], edx = eb.x - ea.x, edy = eb.y - ea.y, el = Math.hypot(edx, edy);
+            if (el > maxL) { maxL = el; bestE = { mx: (ea.x + eb.x) * 0.5, my: (ea.y + eb.y) * 0.5, ang: Math.atan2(edy, edx), ox: edy / (el || 1) * h._sgn, oy: -edx / (el || 1) * h._sgn }; }
+          }
+          if (bestE && !watAreas.some(function (w) { return inPoly(w.pts, bestE.mx + bestE.ox * 3, bestE.my + bestE.oy * 3); })) {
+            ctx.save(); ctx.translate(bestE.mx, bestE.my); ctx.rotate(bestE.ang);
+            ctx.fillStyle = G_SNOW ? "#cfd5db" : "#9c9991";
+            ctx.fillRect(-1.6, bestE.ox * -Math.sin(bestE.ang) + bestE.oy * Math.cos(bestE.ang) > 0 ? 0 : -4.5, 3.2, 4.5);
+            ctx.restore();
+          }
+        }
+      });
     }
     var es = part === "things" ? [] : mapEdgesNear(A, x, y, r, all);
     var activeRbs = all ? [] : G.course.pieces.filter(function (pc) { return pc.kind === "round" && !pc.st.turn; });
@@ -552,19 +631,39 @@
       h.pts.forEach(function (q, i) { var px = h.cx + (q.x - h.cx) * k + dx, py = h.cy + (q.y - h.cy) * k + dy; if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); });
       ctx.closePath();
     };
-    mapHousesNear(A, x, y, r, all).forEach(function (h) {
-      var roof = COL.roofs[Math.floor(h.id / 7) % COL.roofs.length];
-      path(h, 0.9, 1.1, 1); ctx.fillStyle = "rgba(0,0,0,0.22)"; ctx.fill();
-      path(h, 0, 0, 1); ctx.fillStyle = COL.houses[h.id % COL.houses.length]; ctx.fill();
-      path(h, 0, 0, 0.86); ctx.fillStyle = roof; ctx.fill();
-      path(h, -0.25, -0.25, 0.5); ctx.fillStyle = "rgba(255,255,255,0.10)"; ctx.fill();
-    });
-    mapTreesNear(A, x, y, r).forEach(function (t) {
-      if (t.hide && !all) return;
-      var c1 = t.kind === "spruce" ? "#294f2e" : t.kind === "pine" ? "#355e36" : t.kind === "birch" ? "#548a42" : COL.tree;
-      var c2 = t.kind === "spruce" ? "#38683b" : t.kind === "pine" ? "#457544" : t.kind === "birch" ? "#72ad58" : COL.treeLight;
-      disc("rgba(0,0,0,0.18)", t.x + 0.5, t.y + 0.7, t.r); disc(c1, t.x, t.y, t.r); disc(c2, t.x - t.r * 0.25, t.y - t.r * 0.25, t.r * 0.55);
-    });
+    if (painting3d) {
+      if (!G_NIGHT && G.lesson.weather !== "rain") {
+        var sx = -0.68, sy = -0.37;
+        ctx.fillStyle = "rgba(10,18,14,0.24)";
+        mapHousesNear(A, x, y, r, all).forEach(function (h) {
+          if (h.hide && !all) return;
+          var big = h._area || 150, hEst = h.h || (big >= 240 ? 9.5 : 4.8), shL = Math.min(9.5, hEst * 0.55);
+          path(h, sx * shL, sy * shL, 1); ctx.fill();
+        });
+        ctx.fillStyle = "rgba(10,18,12,0.23)";
+        var shAng = Math.atan2(sy, sx);
+        mapTreesNear(A, x, y, r).forEach(function (t) {
+          if (t.hide && !all) return;
+          ctx.beginPath();
+          ctx.ellipse(t.x + sx * t.r * 0.65, t.y + sy * t.r * 0.65, t.r * 1.15, t.r * 0.88, shAng, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      }
+    } else {
+      mapHousesNear(A, x, y, r, all).forEach(function (h) {
+        var roof = COL.roofs[Math.floor(h.id / 7) % COL.roofs.length];
+        path(h, 0.9, 1.1, 1); ctx.fillStyle = "rgba(0,0,0,0.22)"; ctx.fill();
+        path(h, 0, 0, 1); ctx.fillStyle = COL.houses[h.id % COL.houses.length]; ctx.fill();
+        path(h, 0, 0, 0.86); ctx.fillStyle = roof; ctx.fill();
+        path(h, -0.25, -0.25, 0.5); ctx.fillStyle = "rgba(255,255,255,0.10)"; ctx.fill();
+      });
+      mapTreesNear(A, x, y, r).forEach(function (t) {
+        if (t.hide && !all) return;
+        var c1 = t.kind === "spruce" ? "#294f2e" : t.kind === "pine" ? "#355e36" : t.kind === "birch" ? "#548a42" : COL.tree;
+        var c2 = t.kind === "spruce" ? "#38683b" : t.kind === "pine" ? "#457544" : t.kind === "birch" ? "#72ad58" : COL.treeLight;
+        disc("rgba(0,0,0,0.18)", t.x + 0.5, t.y + 0.7, t.r); disc(c1, t.x, t.y, t.r); disc(c2, t.x - t.r * 0.25, t.y - t.r * 0.25, t.r * 0.55);
+      });
+    }
     mapBusStopsNear(A, x, y, r).forEach(function (b) {
       ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.a);
       if (b.shelter) {
@@ -2602,13 +2701,14 @@
     if (!speckle) {
       var cv2 = document.createElement("canvas"); cv2.width = cv2.height = 128;
       var x2 = cv2.getContext("2d"), r = rng(7);
-      for (var p = 0; p < 18; p++) {
-        x2.fillStyle = r() < 0.5 ? "rgba(255,255,255,0.035)" : "rgba(0,30,0,0.045)";
-        x2.beginPath(); x2.arc(r() * 128, r() * 128, 6 + r() * 12, 0, Math.PI * 2); x2.fill();
+      for (var p = 0; p < 28; p++) {
+        var v = r();
+        x2.fillStyle = v < 0.35 ? "rgba(40,65,20,0.06)" : v < 0.7 ? "rgba(180,195,110,0.055)" : "rgba(255,255,255,0.03)";
+        x2.beginPath(); x2.arc(r() * 128, r() * 128, 7 + r() * 14, 0, Math.PI * 2); x2.fill();
       }
-      for (var i = 0; i < 320; i++) {
-        x2.fillStyle = r() < 0.5 ? "rgba(255,255,255,0.11)" : "rgba(0,40,0,0.11)";
-        x2.fillRect(Math.floor(r() * 128), Math.floor(r() * 128), r() < 0.3 ? 1.5 : 2, r() < 0.3 ? 3 : 2);
+      for (var i = 0; i < 420; i++) {
+        x2.fillStyle = r() < 0.45 ? "rgba(255,255,255,0.09)" : "rgba(0,35,0,0.11)";
+        x2.fillRect(Math.floor(r() * 128), Math.floor(r() * 128), r() < 0.35 ? 1.5 : 2, r() < 0.35 ? 3 : 2);
       }
       speckle = c2.createPattern(cv2, "repeat");
       if (speckle.setTransform && window.DOMMatrix) speckle.setTransform(new DOMMatrix().scale(10 / 128));
@@ -2711,21 +2811,52 @@
     });
     if (pc.kind === "mv") {
       if (!painting3d) pc.decor.forEach(function (d) { disc(COL.tree, d.u, -d.w, d.r); disc(COL.treeLight, d.u - d.r * 0.25, -d.w - d.r * 0.25, d.r * 0.55); });
+      else if (!G_NIGHT && G.lesson.weather !== "rain") {
+        ctx.fillStyle = "rgba(10,18,12,0.22)";
+        pc.decor.forEach(function (d) {
+          if (d.t !== "tree") return;
+          ctx.beginPath(); ctx.ellipse(d.u - 0.68 * d.r * 0.6, -d.w - 0.37 * d.r * 0.6, d.r * 1.15, d.r * 0.88, -2.64, 0, Math.PI * 2); ctx.fill();
+        });
+      }
     } else if (pc.env === "stad") {
       var pr = pc.parking ? 2.5 : 0, er = eR(pc), el = eL(pc);
       if (!st.noWalk) { rect(COL.walk, er + pr, er + pr + 2.6, 0, L); rect(COL.walk, el - 2.6, el, 0, L); }
       else { rect(COL.walk, er, er + 0.6, 0, L); rect(COL.walk, el - 0.6, el, 0, L); }
       pc.decor.forEach(function (d) {
         if (d.t !== "house" || d.gone) return;
-        drawHouse(d.u, -d.w - d.len, d.dep, d.len, d.c, d.roof, d.u * 3 + d.w);
+        if (painting3d) {
+          ctx.fillStyle = G_SNOW ? "#cfd5db" : "#9c9991";
+          var wx = d.u > 0 ? d.u - 2.2 : d.u + d.dep;
+          ctx.fillRect(wx, -d.w - d.len * 0.5 - 1.0, 2.2, 2.0);
+          if (!G_NIGHT && G.lesson.weather !== "rain") {
+            ctx.fillStyle = "rgba(10,18,14,0.24)";
+            ctx.fillRect(d.u - 0.68 * 2.8, -d.w - d.len - 0.37 * 2.8, d.dep, d.len);
+          }
+        } else {
+          drawHouse(d.u, -d.w - d.len, d.dep, d.len, d.c, d.roof, d.u * 3 + d.w);
+        }
       });
       if (!painting3d) pc.decor.forEach(function (d) { if (d.t === "tree") { disc(COL.tree, d.u, -d.w, d.r); disc(COL.treeLight, d.u - d.r * 0.25, -d.w - d.r * 0.25, d.r * 0.55); } });
+      else if (!G_NIGHT && G.lesson.weather !== "rain") {
+        ctx.fillStyle = "rgba(10,18,12,0.22)";
+        pc.decor.forEach(function (d) {
+          if (d.t !== "tree") return;
+          ctx.beginPath(); ctx.ellipse(d.u - 0.68 * d.r * 0.6, -d.w - 0.37 * d.r * 0.6, d.r * 1.15, d.r * 0.88, -2.64, 0, Math.PI * 2); ctx.fill();
+        });
+      }
     } else {
       pc.decor.forEach(function (d) {
         if (d.t === "field") { ctx.fillStyle = G_SNOW ? "#dce3e8" : "#8fae5c"; ctx.fillRect(d.u, -d.w - d.len, d.dep, d.len);
           ctx.fillStyle = "rgba(0,0,0,0.06)"; for (var k = 1; k < d.dep; k += 2.2) ctx.fillRect(d.u + k, -d.w - d.len, 0.6, d.len); }
       });
       if (!painting3d) pc.decor.forEach(function (d) { if (d.t === "tree") { disc("rgba(0,0,0,0.18)", d.u + 0.5, -d.w + 0.7, d.r); disc(COL.tree, d.u, -d.w, d.r); disc(COL.treeLight, d.u - d.r * 0.25, -d.w - d.r * 0.25, d.r * 0.55); } });
+      else if (!G_NIGHT && G.lesson.weather !== "rain") {
+        ctx.fillStyle = "rgba(10,18,12,0.22)";
+        pc.decor.forEach(function (d) {
+          if (d.t !== "tree") return;
+          ctx.beginPath(); ctx.ellipse(d.u - 0.68 * d.r * 0.6, -d.w - 0.37 * d.r * 0.6, d.r * 1.15, d.r * 0.88, -2.64, 0, Math.PI * 2); ctx.fill();
+        });
+      }
     }
   }
   function drawRoadAsphalt(pc) { inFrame(pc, drawRoadAsphaltL); }
@@ -2756,7 +2887,11 @@
         [-0.6, 0.6].forEach(function (tu) { if (tu > el && tu < er) rect("rgba(0,0,0,0.055)", tu - 0.25, tu + 0.25, 0, roadEnd); });
         if (st.opp !== 0 && -3.5 > el) [-4.1, -2.9].forEach(function (tu) { if (tu > el) rect("rgba(0,0,0,0.05)", tu - 0.25, tu + 0.25, 0, roadEnd); });
       }
-      if (pc.env === "stad" && !st.noWalk) { rect(COL.curb, er, er + 0.2, 0, roadEnd); rect(COL.curb, el - 0.2, el, 0, roadEnd); }
+      if (pc.env === "stad" && !st.noWalk) {
+        rect("rgba(0,0,0,0.16)", er - 0.18, er, 0, roadEnd); rect("rgba(0,0,0,0.16)", el, el + 0.18, 0, roadEnd);
+        rect(COL.curb, er, er + 0.2, 0, roadEnd); rect(COL.curb, el - 0.2, el, 0, roadEnd);
+        rect("#c4c0b6", er + 0.12, er + 0.2, 0, roadEnd); rect("#c4c0b6", el - 0.2, el - 0.12, 0, roadEnd);
+      }
     }
   }
   function taper(u0, w0, w1, uEnd) { ctx.fillStyle = COL.asph; ctx.beginPath(); ctx.moveTo(4.3, -w0); ctx.lineTo(u0, -w0); ctx.lineTo(uEnd, -w1); ctx.closePath(); ctx.fill(); }
