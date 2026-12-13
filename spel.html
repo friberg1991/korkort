@@ -153,6 +153,16 @@ a { color: var(--accent); }
 .fault.serious { border-left-color: var(--bad); }
 .fault b { display: block; }
 .fault span { color: var(--dim); font-size: 15px; }
+.fault-group-title { margin: 14px 0 6px; font-size: 13px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--dim); }
+.fault-group-title.serious { color: #ff8a80; }
+.safety-item { display: flex; gap: 12px; align-items: flex-start; width: 100%; text-align: left; padding: 12px 14px; margin: 0 0 8px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); color: var(--text); cursor: pointer; }
+.safety-item .chk { flex: none; width: 24px; height: 24px; border-radius: 7px; border: 2px solid var(--dim); display: grid; place-items: center; font-size: 14px; font-weight: 900; margin-top: 2px; }
+.safety-item.done { border-color: rgba(12,210,157,0.65); background: rgba(12,210,157,0.10); }
+.safety-item.done .chk { background: var(--accent); border-color: var(--accent); color: #06231a; }
+.safety-item b { display: block; font-size: 15px; margin-bottom: 2px; }
+.safety-item span { font-size: 13.5px; color: var(--dim); line-height: 1.35; }
+.safety-prog { font-size: 14px; font-weight: 700; color: var(--accent); margin: 4px 0 10px; }
+.safety-done { padding: 10px 12px; border-radius: 12px; background: rgba(12,210,157,0.16); border: 1px solid rgba(12,210,157,0.5); color: #8af0cf; font-size: 14px; margin: 6px 0 10px; }
 
 /* Driving */
 #game { position: fixed; inset: 0; }
@@ -275,6 +285,7 @@ body.calm #flash.on, body.calm #flash.good { box-shadow: none; }
     <button id="spawnOpen" class="lesson home" type="button"><span class="num">📌</span><span class="txt"><span class="name">Välj startplats</span><br><span class="what">Flytta satellitkartan så nålen står där du vill börja köra.</span></span></button>
     <p id="eskilMsg" role="status"></p>
     <button id="daily" class="lesson daily" type="button"><span class="num">📅</span><span class="txt"><span class="name">Dagens körning</span><br><span class="what dsub"></span></span></button>
+    <button id="safetyBtn" class="lesson home" type="button"><span class="num">🔧</span><span class="txt"><span class="name">Säkerhetskontroll</span><br><span class="what">Valfri check inför uppkörningen: ljus, däck, broms, speglar och bälte.</span></span></button>
     <div id="weak" class="weak" hidden></div>
     <div id="lessons"></div>
     <label class="row"><input type="checkbox" id="opt3d"> 3D: kör inifrån bilen (bäst med mobilen på tvären; på datorn: dra med musen eller håll Z eller X för att titta åt sidan, håll kvar för att titta över axeln)</label>
@@ -368,6 +379,24 @@ body.calm #flash.on, body.calm #flash.good { box-shadow: none; }
     <p id="spawnMsg" role="status"></p>
     <button class="btn primary" id="spawnGo" type="button">🚗 Kör härifrån</button>
     <div class="spawnCredit" id="spawnCredit">Bild © Esri, Maxar · Kartdata © OpenStreetMap-bidragsgivare</div>
+  </div>
+</div>
+
+<div id="safety" class="screen" hidden>
+  <div class="wrap">
+    <h1>🔧 Säkerhetskontroll</h1>
+    <p>Inför en riktig uppkörning kan inspektören be dig kontrollera delar av bilen. Bocka av stegen i lugn och ro innan du kör i väg.</p>
+    <div id="safetyProg" class="safety-prog">0 / 5 kontrollerade</div>
+    <div id="safetyList">
+      <button type="button" class="safety-item"><span class="chk"></span><div><b>1. Belysning &amp; blinkers</b><span>Kontrollera halvljus, helljus, bakljus, bromsljus, skyltlykta och att alla blinkers fungerar.</span></div></button>
+      <button type="button" class="safety-item"><span class="chk"></span><div><b>2. Däck &amp; mönsterdjup</b><span>Kolla lufttryck och skador. Minst 1,6 mm på sommarväglag och minst 3,0 mm vid vinterväglag.</span></div></button>
+      <button type="button" class="safety-item"><span class="chk"></span><div><b>3. Broms- &amp; styrservo</b><span>Håll lätt tryck på bromspedal/ratt och starta motorn — pedalen sjunker lätt och ratten går lätt.</span></div></button>
+      <button type="button" class="safety-item"><span class="chk"></span><div><b>4. Parkeringsbroms &amp; spolare</b><span>Kontrollera att parkeringsbromsen låser bilen och att vindrutetorkare/spolarvätska fungerar.</span></div></button>
+      <button type="button" class="safety-item"><span class="chk"></span><div><b>5. Stol, speglar &amp; bälte</b><span>Ställ in sitsen så att du når koppling/broms, justera alla tre speglar och ta på bilbältet.</span></div></button>
+    </div>
+    <div id="safetyDoneMsg" class="safety-done" hidden>✓ Alla fem punkter kontrollerade! Du är redo för körprovet.</div>
+    <button class="btn primary" id="safetyExam" type="button">🎓 Starta uppkörning</button>
+    <button class="btn" id="safetyBack" type="button">Tillbaka</button>
   </div>
 </div>
 

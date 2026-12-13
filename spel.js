@@ -980,7 +980,7 @@
            blink: 0, blinkS: -1e9, laneT: 0, a: 0, x: 0, y: 0, stillT: 0, overT: 0, leftT: 0, closeT: 0, hl: CAR.hl, hw: CAR.hw },
       cam: { x: 0, y: 0, a: 0, sc: 12 }, crashed: false, finishT: -1, factShown: {}, factNext: null, factT: 0, lastFact: -99
     };
-    G.grip = L.grip || (L.weather === "snow" ? 0.45 : L.weather === "rain" ? 0.7 : 1);
+    G.grip = L.grip || (L.weather === "snow" ? 0.32 : L.weather === "rain" ? 0.76 : 1.0);
     G.manual = !!L.manual || store.steer !== "auto";
     document.getElementById("pad").classList.toggle("auto", !G.manual);
     document.getElementById("bl").setAttribute("aria-label", G.manual ? "Styr vänster" : "Blinka vänster");
@@ -1424,7 +1424,7 @@
       G.revT = (G.revT || 0) + dt;
       if ((p.v < -0.2 || rd < 2.5) && G.revT > pdcInt) { G.revT = 0; beep(pdcFreq, rd < 0.65 ? 0.08 : 0.055, rd < 1.3 ? 0.04 : 0.028); }
     } else {
-      if (keys.brake) a = -7.5 * G.grip;
+      if (keys.brake) a = -8.3 * G.grip;
       else if (keys.gas) a = (3.4 * (1 - p.v / 48) + 0.3) * (0.55 + 0.45 * G.grip);
       else a = -0.3 - p.v * 0.006;
       // Hills: the slope pulls the car back uphill and on downhill (one standing still is held).
@@ -2205,8 +2205,11 @@
     var L = pc.light; if (!L) return "green";
     var mine = arm === 90 || arm === 270;
     if (mine) return L.ph;
-    if (L.ph === "red" && L.t > 1.2 && L.t < 5.6) return "green";
-    if (L.ph === "red" && L.t >= 5.6 && L.t < 7) return "yellow";
+    if (L.ph === "red") {
+      if (L.t >= 0.5 && L.t < 2.0) return "redyellow";
+      if (L.t >= 2.0 && L.t < 6.0) return "green";
+      if (L.t >= 6.0 && L.t < 10.0) return "yellow";
+    }
     return "red";
   }
   // Follow a real street out from vertex v along half-edge h up to maxLen metres, offset to the right lane.
@@ -2330,13 +2333,13 @@
     var L = pc.light;
     if (L) {
       L.t += dt;
-      if (!L.triggered && dist < 46 && dist > 12) { L.triggered = true; L.ph = "yellow"; L.t = 0; }
-      if (L.ph === "yellow" && L.t > 2.5) { L.ph = "red"; L.t = 0;
+      if (!L.triggered && dist < 66 && dist > 16) { L.triggered = true; L.ph = "yellow"; L.t = 0; }
+      if (L.ph === "yellow" && L.t > 4.0) { L.ph = "red"; L.t = 0;
         spawnJunctionCar(pc, { from: "right", to: "straight", at: 50 }); spawnJunctionCar(pc, { from: "left", to: "straight", at: 70 }); }
-      else if (L.ph === "red" && L.t > 7.5) { L.ph = "redyellow"; L.t = 0; }
+      else if (L.ph === "red" && L.t > 10.0) { L.ph = "redyellow"; L.t = 0; }
       else if (L.ph === "redyellow" && L.t > 1.5) { L.ph = "green"; L.t = 0;
         if (!pc.oncomingDone && st.want === -1) { pc.oncomingDone = true; spawnJunctionCar(pc, { from: "fwd", to: "straight", at: 40, v: 40 }); } }
-      else if (L.ph === "green" && L.triggered && L.t > 14) { L.ph = "yellow"; L.t = 0; }
+      else if (L.ph === "green" && L.triggered && L.t > 14.0) { L.ph = "yellow"; L.t = 0; }
       if (crossedFront(pc.s0 - 0.3) && L.ph === "red") fault("red:" + pc.index, "Du körde mot rött ljus!", true);
     }
     // Stop sign: the car has to stand still within the last metres before the line.
@@ -2552,7 +2555,13 @@
   function updatePathCar(n, dt) {
     var p = G.p;
     if (n.parked) { if (n.s < p.s - 80) n.gone = true; return; }
+    if (!n.idm) {
+      var heavy = n.kind === "bus" || n.kind === "truck" || n.kind === "tractor";
+      var profs = [{ a: 1.6, b: 2.1, T: 1.9, s0: 2.4, vMul: 0.94 }, { a: 2.2, b: 2.4, T: 1.5, s0: 2.1, vMul: 1.0 }, { a: 2.7, b: 2.6, T: 1.15, s0: 1.9, vMul: 1.05 }];
+      n.idm = heavy ? { a: 1.15, b: 2.0, T: 2.0, s0: 2.8, vMul: 0.94 } : profs[(n.id || 0) % 3];
+    }
     var vt = n.vtAt ? n.vtAt(n.s) : n.vt;
+    var gap = Infinity, ov = 0, useIdm = false;
     if (n.dir < 0) {
       var npc = G.course.pieceAt(n.s), prevNpc = npc && npc.index > 0 ? G.course.pieces[npc.index - 1] : null;
       var badHere = n.s < 2 || !npc || npc.kind === "round" || npc.kind === "junction" || npc.st.opp === 0;
@@ -2562,15 +2571,13 @@
       else vt = dodge(n, vt);
     }
     if (n.dir > 0) {
-      // Keep a distance to whatever is ahead in the same lane.
-      var gap = Infinity, ov = 0;
+      useIdm = true;
+      // Keep a natural IDM distance to whatever is ahead in the same lane.
       var check = function (s, d, hl, v) {
         if (Math.abs(d - n.d) < 1.8 && s > n.s) { var g = s - hl - n.s - n.hl; if (g < gap) { gap = g; ov = v; } }
       };
       check(p.s, p.d, CAR.hl, p.v);
       G.npcs.forEach(function (o) { if (o !== n && o.mode === "path" && o.dir > 0) check(o.s, o.d, o.hl, o.v); });
-      var safe = 3 + n.v * 1.1;
-      if (gap < safe) vt = Math.min(vt, Math.max(0, ov - 1 + (gap - 3) * 0.3));
       // The ambulance goes round the car in front.
       if (n.kind === "amb") {
         var dp = p.s - n.s;
@@ -2602,8 +2609,24 @@
         if (n.d > 5.9) n.gone = true;
       }
     } else if (n.ttl && n.s > n.ttl && n.s - p.s > 140) n.gone = true;
-    var acc = vt > n.v ? 2.2 : -7;
-    n.v = vt > n.v ? Math.min(vt, n.v + acc * dt) : Math.max(vt, n.v + acc * dt);
+    if (useIdm) {
+      if (vt <= 0.05) {
+        n.v = Math.max(0, n.v - 6.0 * dt);
+      } else {
+        var v0 = Math.max(0.5, vt * n.idm.vMul);
+        var aFree = n.idm.a * (1 - Math.pow(n.v / v0, 4)), aInt = 0;
+        if (gap < 85) {
+          var dv = n.v - ov;
+          var sStar = n.idm.s0 + Math.max(0, n.v * n.idm.T + (n.v * dv) / (2 * Math.sqrt(n.idm.a * n.idm.b)));
+          aInt = -n.idm.a * Math.pow(sStar / Math.max(0.4, gap), 2);
+        }
+        var idmAcc = clamp(aFree + aInt, -7.5, n.idm.a);
+        n.v = clamp(n.v + idmAcc * dt, 0, Math.max(v0, n.v));
+      }
+    } else {
+      var acc = vt > n.v ? 2.2 : -7;
+      n.v = vt > n.v ? Math.min(vt, n.v + acc * dt) : Math.max(vt, n.v + acc * dt);
+    }
     n.s += n.v * dt * n.dir;
     if (n.td !== n.d) { var st = Math.min(Math.abs(n.td - n.d), (n.dodging ? 4 : 2.2) * dt); n.d += n.td > n.d ? st : -st; }
 
@@ -2621,13 +2644,23 @@
     return { x: w.x + Math.cos(w.a) * n.u, y: w.y + Math.sin(w.a) * n.u, a: wa };
   }
   function updatePolyCar(n, dt) {
-    var vt = n.vt;
-    if (n.stopT > 0 && n.t < n.stopT && !n.canGo()) vt = Math.min(vt, Math.sqrt(2 * 4.5 * Math.max(0, n.stopT - n.t - 0.3)));
-    // Brake for the player's car if it stands in the way.
+    var vt = n.vt, blocked = n.stopT > 0 && n.t < n.stopT && !(n.canGo() || n.waved);
+    if (blocked) vt = Math.min(vt, Math.sqrt(2 * 4.5 * Math.max(0, n.stopT - n.t - 0.3)));
+    // Brake for the player's car and other junction cars if they stand in the way.
     var me = n.poly.at(n.t), p = G.p;
     var fx = Math.sin(me.a), fy = -Math.cos(me.a), dx = p.x - me.x, dy = p.y - me.y;
     var ahead = dx * fx + dy * fy, side = Math.abs(dx * fy - dy * fx);
     if (ahead > 0 && ahead < 14 && side < 2.6) vt = Math.min(vt, Math.max(0, (ahead - 5.5) * 0.8));
+    G.npcs.forEach(function (o) {
+      if (o === n || o.mode !== "poly" || o.gone) return;
+      var op = o.poly.at(o.t), odx = op.x - me.x, ody = op.y - me.y;
+      var oa = odx * fx + ody * fy, os = Math.abs(odx * fy - ody * fx);
+      if (oa > 0 && oa < 13 && os < 2.3) vt = Math.min(vt, Math.max(0, (oa - 5.2) * 0.75));
+    });
+    if (blocked && n.v < 0.25 && !(n.owner && n.owner.light)) {
+      n.waitT = (n.waitT || 0) + dt;
+      if (n.waitT > 5.5 && !(ahead > 0 && ahead < 9 && side < 2.8)) n.waved = true;
+    } else n.waitT = 0;
     n.v = vt > n.v ? Math.min(vt, n.v + 2.5 * dt) : Math.max(vt, n.v - 7 * dt);
     n.t += n.v * dt;
     if (n.t > n.poly.len) n.gone = true;
@@ -3732,7 +3765,7 @@
 
   // ---------- screens ----------
   function show(id) {
-    ["menu", "game", "paused", "result", "place", "gpsPick", "spawnPick"].forEach(function (s) { document.getElementById(s).hidden = s !== id && !(id === "paused" && s === "game") && !(id === "result" && s === "game"); });
+    ["menu", "game", "paused", "result", "place", "gpsPick", "spawnPick", "safety"].forEach(function (s) { document.getElementById(s).hidden = s !== id && !(id === "paused" && s === "game") && !(id === "result" && s === "game"); });
     var el = document.getElementById(id); if (el) el.scrollTop = 0;
     if (id === "game") resize();
   }
@@ -3821,17 +3854,26 @@
       if (prev) { prev.count++; prev.f = f; }
       else grouped.push({ f: f, count: 1 });
     });
-    grouped.forEach(function (item) {
-      var f = item.f;
-      var d = document.createElement("div"); d.className = "fault" + (f.serious ? " serious" : "");
-      var b = document.createElement("b"); b.textContent = f.title + (item.count > 1 ? " (×" + item.count + ")" : ""); d.appendChild(b);
-      var s = document.createElement("span"); s.textContent = f.info; d.appendChild(s);
-      if (G.rec.some(function (fr) { return Math.abs(fr.t - f.t) < 1; })) {
-        var rb = document.createElement("button"); rb.type = "button"; rb.className = "replayBtn"; rb.textContent = "▶ Se igen uppifrån";
-        rb.addEventListener("click", function () { openReplay(f); }); d.appendChild(rb);
-      }
-      list.appendChild(d);
-    });
+    var seriousList = grouped.filter(function (item) { return item.f.serious; });
+    var minorList = grouped.filter(function (item) { return !item.f.serious; });
+    var addFaultGroup = function (title, items, isSerious) {
+      if (!items.length) return;
+      var h = document.createElement("div"); h.className = "fault-group-title" + (isSerious ? " serious" : "");
+      h.textContent = title; list.appendChild(h);
+      items.forEach(function (item) {
+        var f = item.f;
+        var d = document.createElement("div"); d.className = "fault" + (f.serious ? " serious" : "");
+        var b = document.createElement("b"); b.textContent = f.title + (item.count > 1 ? " (×" + item.count + ")" : ""); d.appendChild(b);
+        var s = document.createElement("span"); s.textContent = f.info; d.appendChild(s);
+        if (G.rec.some(function (fr) { return Math.abs(fr.t - f.t) < 1; })) {
+          var rb = document.createElement("button"); rb.type = "button"; rb.className = "replayBtn"; rb.textContent = "▶ Se igen uppifrån";
+          rb.addEventListener("click", function () { openReplay(f); }); d.appendChild(rb);
+        }
+        list.appendChild(d);
+      });
+    };
+    addFaultGroup("⚠️ Allvarliga regelbrott", seriousList, true);
+    addFaultGroup("📝 Mindre misstag att slipa på", minorList, false);
     document.getElementById("rewindBtn").hidden = !(G.crashed && !G.lesson.exam);
     document.getElementById("next").hidden = endless || !(ok && G.idx < LESSONS.length - 1);
     G.resultTimer = setTimeout(function () { if (G && G.over) show("result"); }, 300);
@@ -4065,6 +4107,24 @@
   }
   document.getElementById("eskilGps").addEventListener("click", function () {
     show("gpsPick"); document.getElementById("gpsQ").value = ""; gpsOpen(store.gpsHome || "eskilstuna");
+  });
+  function updateSafety() {
+    var items = document.querySelectorAll("#safetyList .safety-item"), done = 0;
+    items.forEach(function (b) { if (b.classList.contains("done")) { done++; b.querySelector(".chk").textContent = "✓"; } else { b.querySelector(".chk").textContent = ""; } });
+    document.getElementById("safetyProg").textContent = done + " / " + items.length + " kontrollerade";
+    document.getElementById("safetyDoneMsg").hidden = done < items.length;
+  }
+  document.getElementById("safetyBtn").addEventListener("click", function () {
+    document.querySelectorAll("#safetyList .safety-item").forEach(function (b) { b.classList.remove("done"); });
+    updateSafety(); show("safety");
+  });
+  document.querySelectorAll("#safetyList .safety-item").forEach(function (b) {
+    b.addEventListener("click", function () { b.classList.toggle("done"); updateSafety(); });
+  });
+  document.getElementById("safetyBack").addEventListener("click", function () { show("menu"); });
+  document.getElementById("safetyExam").addEventListener("click", function () {
+    realArea = null; realDest = null;
+    startLesson(LESSONS.findIndex(function (L) { return L.id === "prov"; }));
   });
   document.querySelectorAll("#gpsHomes button").forEach(function (b) {
     b.addEventListener("click", function () { store.gpsHome = b.dataset.home; saveStore(); document.getElementById("gpsQ").value = ""; gpsOpen(b.dataset.home); });
@@ -4587,7 +4647,7 @@
                 [150, "Kör inte om i dimma, du ser inte om något kommer emot."]] },
         { type: "road", len: 160, finish: true, say: [[10, "Bra i regn och dimma! Stanna här vid kanten."]] }
       ] },
-    { id: "halka", icon: "🧊", name: "Halkbanan", what: "Som riskutbildningen: undanmanöver och bromsning på halt underlag", weather: "ice", grip: 0.3,
+    { id: "halka", icon: "🧊", name: "Halkbanan", what: "Som riskutbildningen: undanmanöver och bromsning på halt underlag", weather: "ice", grip: 0.22,
       steps: [
         { type: "road", env: "land", limit: 50, len: 300, signs: [{ s: 6, speed: 50 }], popup: { s: 200 },
           say: [[0, "Välkommen till halkbanan. Underlaget är jättehalt. Kör upp i ungefär 40 km/h."],

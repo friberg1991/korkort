@@ -11,7 +11,7 @@
   var GROUND_PX = 2048, GROUND_M = 190, AHEAD = 25;   // ground texture size and how far ahead its centre sits
   var renderer = null, scene, camera, cockpit, wheel, grass, ground, groundCv, groundTex, gctx, canvas;
   var groundAt = null, lastG = null, lastCourse = null, lastPieces = 0, objs = [], npcMeshes = {}, signMeshes = [], lightSets = [];
-  var camA = 0, wheelA = 0, prevA = null, failed = false;
+  var camA = 0, wheelA = 0, prevA = null, failed = false, mirrorTick = 0;
   // Looking around: the rig is the car's seat, the camera the driver's head turned by dragging the mouse.
   var rig, lookY = 0, lookP = 0, dragging = null, lookKey = 0, lookHeld = 0, NECK = 0.09, lastLook = { "-1": -99, "1": -99 };
   var mats = {}, geos = {};
@@ -445,14 +445,22 @@
     var cam = new T.PerspectiveCamera(fov, w / h, 0.3, 460); cam.rotation.order = "YXZ";
     return { rt: rt, cam: cam, side: x < 0 ? -1 : x > 0.6 ? 1 : 0, g: g };
   }
-  function renderMirrors(p, a) {
+  function renderMirrors(G, p, a) {
     var fx = Math.sin(a), fy = -Math.cos(a), rx = Math.cos(a), ry = Math.sin(a);
+    var all = mirrorTick === 0 || gearR || p.blink !== 0 || Math.abs(lookY) > 0.35;
+    var idx = mirrorTick % mirrors.length;
+    mirrorTick++;
+    var visC = clouds ? clouds.visible : false, visS = starField ? starField.visible : false, visF = flakes ? flakes.visible : false;
+    if (clouds) clouds.visible = false; if (starField) starField.visible = false; if (flakes) flakes.visible = false;
     cockpit.visible = false;
     // Our own car, seen only in the mirrors: its flank shows at the inner edge of the door mirrors.
-    ownCar.visible = true; ownCar.position.set(p.x, 0, p.y); ownCar.rotation.y = -a;
-    mirrors.forEach(function (m) {
+    ownCar.position.set(p.x, 0, p.y); ownCar.rotation.y = -a;
+    var h0 = hgFor ? window.SPEL.api.hAt(p.x, p.y) : 0;
+    mirrors.forEach(function (m, mi) {
+      if (!all && mi !== idx) return;
+      if ((m.side === -1 && lookY > 0.65) || (m.side === 1 && lookY < -0.65)) return;
       var off = m.side === 0 ? 0 : m.side * 1.08, fwd = m.side === 0 ? -0.9 : 0.5;
-      m.cam.position.set(p.x + rx * off + fx * fwd, (m.side === 0 ? 1.32 : 1.05) + (hgFor ? window.SPEL.api.hAt(p.x, p.y) : 0), p.y + ry * off + fy * fwd);
+      m.cam.position.set(p.x + rx * off + fx * fwd, (m.side === 0 ? 1.32 : 1.05) + h0, p.y + ry * off + fy * fwd);
       // Door mirrors look back and a little outwards; pitch adjusts slightly with hills behind us.
       m.cam.rotation.set((m.side === 0 ? -0.06 : -0.05) - carPitch * 0.75, Math.PI - a + m.side * 0.2, 0);
       ownCar.visible = m.side !== 0;
@@ -460,6 +468,7 @@
     });
     renderer.setRenderTarget(null);
     cockpit.visible = true; ownCar.visible = false;
+    if (clouds) clouds.visible = visC; if (starField) starField.visible = visS; if (flakes) flakes.visible = visF;
   }
   // Wide-angle reversing camera (backkamera) mounted at the rear bumper, with live dynamic steering guide
   // lines projected onto the asphalt and a 3-sector rear parking-sensor (PDC) indicator.
@@ -1497,7 +1506,11 @@
       map: makeGlowTex(), color: col, transparent: true, opacity: op, blending: T.AdditiveBlending, depthWrite: false
     })));
   }
-  var glowTex = null;
+  var glowTex = null, reflMatR = null, reflMatL = null;
+  function getReflMat(left) {
+    if (left) return reflMatL || (reflMatL = keep(new T.MeshBasicMaterial({ map: makeGlowTex(), color: 0xeaf4ff, transparent: true, opacity: 0.36, blending: T.AdditiveBlending, depthWrite: false })));
+    return reflMatR || (reflMatR = keep(new T.MeshBasicMaterial({ map: makeGlowTex(), color: 0xffd27a, transparent: true, opacity: 0.40, blending: T.AdditiveBlending, depthWrite: false })));
+  }
   function getLeafGeo() {
     if (geos.leafOrg) return geos.leafOrg;
     var g = new T.IcosahedronGeometry(1, 1).toNonIndexed(), p = g.attributes.position;
@@ -1698,7 +1711,13 @@
         rail.add(mesh(new T.BoxGeometry(0.07, 0.14, seg), mat(0x9ca2aa), 0, 0.44, 0));
         for (var k = -seg / 2 + 1.5; k < seg / 2; k += 3) {
           rail.add(mesh(box(0.11, 0.78, 0.11), mat(0x7d838a), 0, 0.39, k));
-          if (Math.round(k) % 12 === 0) rail.add(mesh(box(0.13, 0.09, 0.07), mat(0xf6efe0, true), 0, 0.80, k));
+          if (Math.round(k) % 12 === 0) {
+            rail.add(mesh(box(0.13, 0.09, 0.07), mat(0xf6efe0, true), 0, 0.80, k));
+            if (night) {
+              var rg2 = new T.Mesh(new T.PlaneGeometry(0.42, 0.42), getReflMat(true));
+              rg2.position.set(0, 0.80, k + 0.05); rail.add(rg2);
+            }
+          }
         }
         place(rail, c.x, c.y, c.a);
       }
@@ -1734,14 +1753,20 @@
         place(lamp, q.x, q.y, q.a);
       }
     } else {
-      // Kantstolpar: white posts with a black band, about every 50 m on both sides.
+      // Kantstolpar: white posts with a black band, about every 50 m on both sides, with retroreflectors at night.
       for (var w2 = 25; w2 < L; w2 += 50) {
         if ((st.bridges || []).some(function (b) { return w2 > b[0] - 3 && w2 < b[1] + 3; })) continue;   // the railing is there
         [[2.7, 0], [-6.2, Math.PI]].forEach(function (o) {
-          var q2 = at(o[0], w2), post = new T.Group();
+          var q2 = at(o[0], w2), post = new T.Group(), left = o[1] !== 0;
           post.add(mesh(box(0.12, 1.0, 0.12), mat(0xeceef0), 0, 0.5, 0));
           post.add(mesh(box(0.13, 0.18, 0.13), mat(0x1c1c1c), 0, 0.85, 0));
-          post.add(mesh(box(0.05, 0.08, 0.02), mat(0xffa61e, true), 0, 0.72, 0.07));
+          post.add(mesh(box(0.05, 0.08, 0.02), mat(left ? 0xeceef0 : 0xffa61e, true), 0, 0.72, left ? -0.07 : 0.07));
+          if (night) {
+            var rf = new T.Mesh(new T.PlaneGeometry(0.45, 0.55), getReflMat(left));
+            rf.position.set(0, 0.72, left ? -0.085 : 0.085);
+            if (left) rf.rotation.y = Math.PI;
+            post.add(rf);
+          }
           place(post, q2.x, q2.y, q2.a + o[1]);
         });
       }
@@ -1810,11 +1835,12 @@
     var pose = sg.pos || G.course.poseAt(sg.s), q = sg.pos || api.toG(pose, sg.u, 0), g = new T.Group();
     g.add(mesh(new T.CylinderGeometry(0.04, 0.04, 2.2, 6), mat(0x8a8e94), 0, 1.1, 0));
     var tex = sg.speed ? speedTexture(sg.speed) : signTexture(api, sg.code);
-    var face = new T.Mesh(new T.PlaneGeometry(1.15, 1.15), new T.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.3, fog: true }));
+    var faceMat = new T.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.3, fog: true });
+    var face = new T.Mesh(new T.PlaneGeometry(1.15, 1.15), faceMat);
     face.position.set(0, 2.55, 0.03); g.add(face);
     var back = mesh(new T.PlaneGeometry(1.0, 1.0), mat(0x8a8e94), 0, 2.55, 0); back.rotation.y = Math.PI; g.add(back);
     g.position.set(q.x, 0, q.y); g.rotation.y = -pose.a; scene.add(g);
-    return g;
+    return { obj: g, mat: faceMat, x: q.x, y: q.y, a: pose.a };
   }
 
   // Traffic lights at each corner of a junction with signals, plus a Swedish far-left repeater for the driver.
@@ -2455,7 +2481,7 @@
     var api = window.SPEL.api;
     canvas.style.display = "";
     if (G !== lastG) {
-      clearAll(); lastG = G; lastCourse = G.course; lastPieces = 0; lastLook = { "-1": -99, "1": -99 }; camA = G.p.a; carPitch = 0; carRoll = 0; prevV3 = G.p.v; setWeather(G.lesson.weather);
+      clearAll(); lastG = G; lastCourse = G.course; lastPieces = 0; mirrorTick = 0; lastLook = { "-1": -99, "1": -99 }; camA = G.p.a; carPitch = 0; carRoll = 0; prevV3 = G.p.v; setWeather(G.lesson.weather);
       // On the real map one sees far: the haze starts later and the painted forest ring moves out.
       var real = !!api.mapArea();
       if (real) { scene.fog.near = 140; scene.fog.far = MAP_R; baseFog = [140, MAP_R]; }
@@ -2483,7 +2509,7 @@
       if (!pc.built3d && pc.s0 - p.s < 300 && p.s - (pc.s0 + (pc.len || 0)) < 150) buildPiece(api, pc);
     });
     G.course.signs.forEach(function (sg) {
-      if (!sg.built3d && Math.abs(sg.s - p.s) < 220) { sg.built3d = true; signMeshes.push({ obj: buildSign(api, G, sg) }); }
+      if (!sg.built3d && Math.abs(sg.s - p.s) < 220) { sg.built3d = true; signMeshes.push(buildSign(api, G, sg)); }
     });
     G.course.feats.forEach(function (f) {
       if (f.kind === "rail" && !f.built3d && Math.abs(f.s - p.s) < 260) { f.built3d = true; railSets.push(buildRail(api, G, f)); }
@@ -2555,6 +2581,19 @@
     if (gearLights.D) { gearLights.D.color.setHex(gearR ? 0x353b42 : 0x0cd29d); gearLights.R.color.setHex(gearR ? 0xffc040 : 0x353b42); }
     beam.intensity = night ? (p.high ? 900 : 380) : 0; beam.distance = p.high ? 130 : 60; beam.angle = p.high ? 0.42 : 0.5;
     beam.target.position.y = p.high ? -0.9 : -1.6;
+    if (reflMatR) reflMatR.opacity = night ? (p.high ? 0.72 : 0.40) : 0;
+    if (reflMatL) reflMatL.opacity = night ? (p.high ? 0.65 : 0.36) : 0;
+    signMeshes.forEach(function (sm) {
+      if (!night) { sm.mat.color.setScalar(1); return; }
+      var dx = sm.x - p.x, dy = sm.y - p.y, dist = Math.hypot(dx, dy) || 1;
+      var fwdDot = (dx * fx + dy * fy) / dist;
+      var faceDot = (dx * Math.sin(sm.a) - dy * Math.cos(sm.a)) / dist;
+      var maxD = p.high ? 135 : 68;
+      var refl = (dist < maxD && fwdDot > 0.84 && faceDot > 0.35)
+        ? Math.min(1, Math.pow(Math.max(0, (fwdDot - 0.84) / 0.16), 0.7) * Math.max(0, 1 - dist / (maxD + 5)) * (p.high ? 1.25 : 0.95))
+        : 0;
+      sm.mat.color.setScalar(0.24 + 0.96 * refl);
+    });
     var kmh = Math.round(Math.abs(p.v) * 3.6);
     var rpmFrac = kmh < 2 ? 0.13 : Math.min(0.92, 0.16 + ((kmh % 28) / 28) * 0.48 + (kmh / 160) * 0.28 + Math.max(0, accel) * 0.04);
     drawCluster(kmh, G.limit || pc.limit, p.blink, Math.floor(G.t * 2.6) % 2 === 0, night && p.high, (Math.max(0, p.s) + (G.distOff || 0)) / 1000, rpmFrac);
@@ -2566,7 +2605,7 @@
     // With hills on, three.js would leave out what it thinks is out of view from where things sit before
     // the shader lifts them (the cockpit, 10 m up a hill, counted as below the eye), so nothing is left out.
     if (hU.hOn.value) scene.traverse(noCull);
-    renderMirrors(p, camA);
+    renderMirrors(G, p, camA);
     if (revActive) renderRevCam(G, p, camA);
     renderer.render(scene, camera);
     if (revActive) renderRevHud();
