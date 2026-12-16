@@ -412,7 +412,8 @@
     ["ind", "field", "park", "scrub", "forest", "parking", "water", "pitch"].forEach(function (k) {
       ls.forEach(function (l) {
         if (l.k !== k) return;
-        ctx.beginPath(); l.pts.forEach(function (q, i) { if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); }); ctx.closePath();
+        var tracePoly = function () { ctx.beginPath(); l.pts.forEach(function (q, i) { if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); }); ctx.closePath(); };
+        tracePoly();
         var fillC = G_SNOW ? (k === "water" ? LAND.water : k === "parking" ? "#686e75" : k === "ind" ? "#b6bbc0" : k === "forest" ? "#4b6250" : "#dde3e8") : LAND[k];
         ctx.fillStyle = fillC; ctx.fill();
         if (k === "pitch") {
@@ -444,6 +445,7 @@
             ctx.strokeRect(uc + pw / 2 - boxD, vc - boxW / 2, boxD, boxW);
           }
           ctx.restore();
+          tracePoly();
           ctx.strokeStyle = "rgba(255,255,255,0.7)"; ctx.lineWidth = 0.35; ctx.stroke();
         }
         if (k === "water") {
@@ -457,6 +459,7 @@
             }
           }
           ctx.stroke(); ctx.restore();
+          tracePoly();
           ctx.strokeStyle = G_SNOW ? "#9ea4aa" : "#8e8c84"; ctx.lineWidth = 1.4; ctx.stroke();
         }
         if (k === "parking") {
@@ -487,6 +490,7 @@
             ctx.stroke();
           }
           ctx.restore();
+          tracePoly();
           ctx.strokeStyle = G_SNOW ? "#c2c7cd" : "#aba8a0"; ctx.lineWidth = 0.55; ctx.stroke();
         }
       });
