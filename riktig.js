@@ -491,11 +491,13 @@
   function okDir(h) { return h.e.ow === 0 || (h.e.ow === 1) === h.f; }
   function hline(h) { return h.f ? h.e.lf : h.e.lr || (h.e.lr = line(h.e.pts.slice().reverse())); }
   function outHeading(h) {
-    var L = hline(h), q = pointAt(L, Math.min(from(h).rb ? 24 : 12, L.len)), p = L.pts[0];
+    var L = hline(h), v = from(h), d = v.rb ? Math.max(20, (v.rr || 10) + 14) : 12;
+    var q = pointAt(L, Math.min(d, L.len)), p = L.pts[0];
     return headingOf(q.x - p.x, q.y - p.y);
   }
   function inHeading(h) {
-    var L = hline(h), q = pointAt(L, Math.max(0, L.len - (to(h).rb ? 24 : 12))), p = L.pts[L.pts.length - 1];
+    var L = hline(h), v = to(h), d = v.rb ? Math.max(20, (v.rr || 10) + 14) : 12;
+    var q = pointAt(L, Math.max(0, L.len - d)), p = L.pts[L.pts.length - 1];
     return headingOf(p.x - q.x, p.y - q.y);
   }
   // Along a road to the next junction, roundabout or end: through points where only two roads meet.
@@ -520,7 +522,8 @@
     return { hs: hs, end: v, kind: kind, line: line(pts) };
   }
   function straightTo(pts, v) {
-    var D = Math.max(9, Math.min(120, v.rr)) + 20;   // just past rbGeom's arm, keeping real curves outside
+    // Only clip vertices inside the roundabout ring itself so the real approach/exit curvature outside g.arm is preserved.
+    var D = Math.max(8, Math.min(120, v.rr)) + 2;
     for (var i = pts.length - 2; i > 0; i--) if (Math.hypot(pts[i].x - v.x, pts[i].y - v.y) >= D) break;
     return pts.slice(0, i + 1).concat([pts[pts.length - 1]]);
   }
@@ -847,7 +850,8 @@
           var hd = headingOf(b.x - a.x, b.y - a.y), r = { x: q.x + Math.cos(hd) * 1.75, y: q.y + Math.sin(hd) * 1.75 }, o = r;
           if (!R0) { R0 = r; h0 = hd; da = P ? angDiff(P.a, hd) : 0; start = { x: r.x, y: r.y, a: hd }; }
           if (P) {
-            var f = Math.min(1, ww / Math.max(1, Math.min(Lq, 45))), g = 1 - f * f * (3 - 2 * f), c = Math.cos(da), sn = Math.sin(da), vx = r.x - R0.x, vy = r.y - R0.y;
+            var bLen = Math.max(1, Math.min(Lq, Math.abs(da) < 0.35 ? 22 : 45));
+            var f = Math.min(1, ww / bLen), g = 1 - f * f * (3 - 2 * f), c = Math.cos(da), sn = Math.sin(da), vx = r.x - R0.x, vy = r.y - R0.y;
             o = { x: (P.x + vx * c - vy * sn) * g + r.x * (1 - g), y: (P.y + vx * sn + vy * c) * g + r.y * (1 - g) };
           }
           if (RE) {
@@ -918,6 +922,10 @@
       road.signs.push({ s: 2, code: "E10" });
       if (limit !== 50) road.signs.push({ s: 8, speed: limit });
     } else if (limit !== run.limit) road.signs.push({ s: 8, speed: limit });
+    var isHuvud = !!(main.e.tags && main.e.tags.priority_road === "designated") && !main.e.service && limit !== WALK;
+    if (isHuvud && !run.onHuvud && len > 24) road.signs.push({ s: 15, code: "B4" });
+    else if (!isHuvud && run.onHuvud && len > 20) road.signs.push({ s: 15, code: "B5" });
+    if (leg.kind === "round" && len > 55) road.signs.push({ s: Math.max(18, len - 38), code: "A30" });
     if (run.dest) {
       // GPS: the street we are going to. On it, we are there.
       if (run.first) road.say.push([0, "Nu kör vi till " + run.dest + ". Följ kartan uppe till höger, så säger jag vart vi ska."]);
@@ -974,7 +982,7 @@
       }
     }
     leg.hs.forEach(function (x) { x.e.seen++; });
-    run.first = false; run.env = env; run.limit = limit; run.prevUsed = run.used; run.used = {};
+    run.first = false; run.env = env; run.limit = limit; run.onHuvud = isHuvud; run.prevUsed = run.used; run.used = {};
 
     var last = leg.hs[leg.hs.length - 1], steps = [road], jst = null;
     if (leg.kind === "junction") {
@@ -1010,6 +1018,7 @@
         if (run.dest) road.gps = { to: run.dest, left: ch.d != null ? len + ch.d : null, turn: ch.s, into: into || "" };
       }
     } else if (leg.kind === "round") {
+      run.onHuvud = false;
       // The real roundabout: its exits where they really are, counted in the order they come
       // (anticlockwise, the first on the right), the way back last when the road in is two-way.
       var arms2 = armsAt(leg.end, last), ch2 = chooseFor(run, arms2, rall), G2 = G_END || rbGeom(leg.end, run.rbArm);
@@ -1021,7 +1030,7 @@
         exits.forEach(function (a, i) {
           by2[i + 1] = a;
           // The game's angle (0 right, 90 ahead, 180 left, the way in at 270), kept clear of the way in.
-          angs.push(Math.round(Math.max(aMin, Math.min(270 - off, 90 - a.rel / DEG))));
+          angs.push(r1(Math.max(aMin, Math.min(270 - off, 90 - a.rel / DEG))));
         });
         var k2 = exits.indexOf(ch2.a) + 1;
         run.lastArm = G2.arm;
@@ -1051,18 +1060,24 @@
   }
   // Who goes first where this road meets the others: signals and signs from the map, else the size of the roads.
   function ctrlAt(leg, last, arms) {
-    var v = leg.end, mine = last.e.rank, others = -9, sideYields = false, tg = (v.node && v.node.tags) || {};
+    var v = leg.end, mine = last.e.rank, others = -9, sideYields = false, myHuvud = !!(last.e.tags && last.e.tags.priority_road === "designated"), otherHuvud = false, tg = (v.node && v.node.tags) || {};
     // Out of a service road onto a street: an utfart, so we give way to all. Service roads to the side give way to us.
     if (last.e.service && arms.some(function (a) { return !a.h.e.service; })) return "utfart";
     if (!last.e.service && arms.every(function (a) { return a.h.e.service; })) return "huvud";
     arms.forEach(function (a) {
       if (a.h.e.service) return;
       others = Math.max(others, a.h.e.rank);
+      if (a.h.e.tags && a.h.e.tags.priority_road === "designated") otherHuvud = true;
       var L = hline(a.h);
       L.pts.forEach(function (q, i) { if (i && L.cum[i] < 35 && q.tags && /^(stop|give_way)$/.test(q.tags.highway || "")) sideYields = true; });
     });
     if (tg.highway === "traffic_signals") return "ljus";
-    if (/^(stop|give_way)$/.test(tg.highway || "")) return mine < others ? (tg.highway === "stop" ? "stopp" : "vaj") : "huvud";
+    if (/^(stop|give_way)$/.test(tg.highway || "")) {
+      if (myHuvud && !otherHuvud) return "huvud";
+      return (mine < others || otherHuvud) ? (tg.highway === "stop" ? "stopp" : "vaj") : "huvud";
+    }
+    if (myHuvud && !otherHuvud) return "huvud";
+    if (!myHuvud && otherHuvud) return "vaj";
     if (sideYields) return "huvud";
     if (mine >= 3 && others <= 2) return "huvud";
     if (mine <= 2 && others >= 3) return "vaj";
@@ -1073,7 +1088,7 @@
   // The steps for a drive in the area: the first road, then one road and junction more each time the
   // car leaves a junction (steps.onExit, called by the course when a junction or roundabout is decided).
   function steps(area, opts) {
-    var run = { area: area, jh: opts.jh, rbArm: opts.rbArm, env: null, limit: null, used: {}, prevUsed: {}, name: area.name || "", first: !opts.resync };
+    var run = { area: area, jh: opts.jh, rbArm: opts.rbArm, env: null, limit: null, onHuvud: false, used: {}, prevUsed: {}, name: area.name || "", first: !opts.resync };
     RR = area.rRoads || R_ROADS; RD = area.rDrive || R_DRIVE;
     if (opts.dest) { run.dest = opts.dest; run.dist = routeTo(area, opts.dest); }
     area.edges.forEach(function (e) { e.seen = 0; });

@@ -8,7 +8,7 @@ const fs = require("fs"), path = require("path");
 const PLACES = { eskilstuna: [59.3712, 16.5094, 4000, 4000], skogstorp: [59.32496, 16.48529, 2500, 2500] };
 const NAME = process.argv[2] || "eskilstuna", [LAT, LON, R_ROADS, R_HOUSES] = PLACES[NAME];
 const ROADS = "service|motorway|motorway_link|trunk|primary|secondary|tertiary|unclassified|residential|living_street|road|trunk_link|primary_link|secondary_link|tertiary_link";
-const KEEP = ["highway", "name", "ref", "oneway", "maxspeed", "junction", "motor_vehicle", "motorcar", "access", "area", "crossing", "traffic_calming",
+const KEEP = ["highway", "name", "ref", "oneway", "maxspeed", "priority_road", "junction", "motor_vehicle", "motorcar", "access", "area", "crossing", "traffic_calming",
   "service", "bridge", "layer", "lanes", "lanes:forward", "lanes:backward", "turn:lanes", "turn:lanes:forward", "turn:lanes:backward", "width"];
 // "ytor" fetches only ground areas; "berika" enriches an existing map with bus stops, building types/colours,
 // cycleways, railways and a finer elevation grid without refetching roads/forests.

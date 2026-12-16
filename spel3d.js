@@ -1736,8 +1736,12 @@
         sx.fillStyle = "#111418"; sx.font = "800 27px system-ui, sans-serif"; sx.textAlign = "center"; sx.textBaseline = "middle";
         sx.fillText(st.street.slice(0, 20), 128, 34, 232);
         var stTex = new T.CanvasTexture(stCv); if (T.SRGBColorSpace) stTex.colorSpace = T.SRGBColorSpace;
-        var plate = new T.Mesh(new T.PlaneGeometry(1.45, 0.36), new T.MeshBasicMaterial({ map: stTex, side: T.DoubleSide }));
-        plate.position.set(0, 2.55, 0.02); sg.add(plate);
+        var plateMat = new T.MeshBasicMaterial({ map: stTex });
+        sg.add(mesh(box(1.48, 0.39, 0.03), mat(0x2a2e34), 0, 2.55, 0));
+        var plateF = new T.Mesh(new T.PlaneGeometry(1.45, 0.36), plateMat);
+        plateF.position.set(0, 2.55, 0.02); sg.add(plateF);
+        var plateB = new T.Mesh(new T.PlaneGeometry(1.45, 0.36), plateMat);
+        plateB.position.set(0, 2.55, -0.02); plateB.rotation.y = Math.PI; sg.add(plateB);
         place(sg, qs.x, qs.y, qs.a);
       }
       for (var w = 12; w < L - 8; w += 32) {
@@ -1831,14 +1835,44 @@
     if (img.complete) t.needsUpdate = true; else img.addEventListener("load", function () { t.needsUpdate = true; });
     return (imgTex[code] = t);
   }
+  function signBackGeo(sg) {
+    var c = sg.code || "";
+    if (sg.speed || /^[CD]/.test(c)) return geos.sbCirc || (geos.sbCirc = keep(new T.CircleGeometry(0.54, 20)));
+    if (c === "B1") {
+      if (!geos.sbTriDn) { var g = new T.CircleGeometry(0.58, 3); g.rotateZ(-Math.PI / 2); geos.sbTriDn = keep(g); }
+      return geos.sbTriDn;
+    }
+    if (/^A/.test(c)) {
+      if (!geos.sbTriUp) { var g2 = new T.CircleGeometry(0.58, 3); g2.rotateZ(Math.PI / 2); geos.sbTriUp = keep(g2); }
+      return geos.sbTriUp;
+    }
+    if (c === "B2") {
+      if (!geos.sbOct) { var g3 = new T.CircleGeometry(0.56, 8); g3.rotateZ(Math.PI / 8); geos.sbOct = keep(g3); }
+      return geos.sbOct;
+    }
+    if (c === "B4" || c === "B5") {
+      if (!geos.sbDia) { var g4 = new T.PlaneGeometry(0.82, 0.82); g4.rotateZ(Math.PI / 4); geos.sbDia = keep(g4); }
+      return geos.sbDia;
+    }
+    return geos.sbSq || (geos.sbSq = keep(new T.PlaneGeometry(0.95, 0.95)));
+  }
   function buildSign(api, G, sg) {
-    var pose = sg.pos || G.course.poseAt(sg.s), q = sg.pos || api.toG(pose, sg.u, 0), g = new T.Group();
-    g.add(mesh(new T.CylinderGeometry(0.04, 0.04, 2.2, 6), mat(0x8a8e94), 0, 1.1, 0));
+    var pose = sg.pos || G.course.poseAt(sg.s), u = sg.u, A = api.mapArea();
+    var q = sg.pos || api.toG(pose, u, 0);
+    if (A && !sg.pos && api.housesNear) {
+      var hs = api.housesNear(A, q.x, q.y, 14, false);
+      if (hs.some(function (h) {
+        if (!h.bb) return false;
+        return q.x >= h.bb[0] - 0.6 && q.x <= h.bb[2] + 0.6 && q.y >= h.bb[1] - 0.6 && q.y <= h.bb[3] + 0.6;
+      })) q = api.toG(pose, Math.max(2.6, u - 0.7), 0);
+    }
+    var g = new T.Group();
+    g.add(mesh(new T.CylinderGeometry(0.04, 0.04, 2.35, 6), mat(0x90969e), 0, 1.175, 0));
     var tex = sg.speed ? speedTexture(sg.speed) : signTexture(api, sg.code);
     var faceMat = new T.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.3, fog: true });
     var face = new T.Mesh(new T.PlaneGeometry(1.15, 1.15), faceMat);
     face.position.set(0, 2.55, 0.03); g.add(face);
-    var back = mesh(new T.PlaneGeometry(1.0, 1.0), mat(0x8a8e94), 0, 2.55, 0); back.rotation.y = Math.PI; g.add(back);
+    var back = mesh(signBackGeo(sg), mat(0x888e96), 0, 2.55, 0.01); back.rotation.y = Math.PI; g.add(back);
     g.position.set(q.x, 0, q.y); g.rotation.y = -pose.a; scene.add(g);
     return { obj: g, mat: faceMat, x: q.x, y: q.y, a: pose.a };
   }
@@ -2246,11 +2280,18 @@
           tlGlow.position.set(sd * (n.hw - 0.32), 0.77, n.hl + 0.08); g.add(tlGlow);
         });
       }
-      // Indicator lamps on each corner; lit on the side the vehicle blinks to.
+      // Indicator lamps on each corner; lit with subtle amber glow on the side the vehicle blinks to.
       g.userData.blink = [-1, 1].map(function (side) {
         var m = new T.MeshBasicMaterial({ color: 0x4a3a20 });
-        [-1, 1].forEach(function (end) { g.add(mesh(box(0.14, 0.12, 0.14), m, side * (n.hw - 0.02), 0.85, end * (n.hl - 0.05))); });
-        return m;
+        var gls = [];
+        [-1, 1].forEach(function (end) {
+          g.add(mesh(box(0.18, 0.14, 0.16), m, side * (n.hw - 0.01), 0.85, end * (n.hl - 0.04)));
+          var gl = new T.Mesh(new T.PlaneGeometry(0.65, 0.65), glowMat(0xffa61e, 0.55));
+          gl.position.set(side * (n.hw + 0.08), 0.85, end * (n.hl - 0.04));
+          if (end < 0) gl.rotation.y = Math.PI;
+          gl.visible = false; g.add(gl); gls.push(gl);
+        });
+        return { m: m, gls: gls };
       });
     }
     if (fig) { g.add(fig); Object.assign(g.userData, fig.userData); }
@@ -2332,8 +2373,11 @@
       }
       if (g.userData.blink) {
         var on = Math.floor(G.t * 2.6) % 2 === 1;
-        g.userData.blink[0].color.setHex((n.blink < 0 || n.blink === 2) && on ? 0xffa61e : 0x4a3a20);
-        g.userData.blink[1].color.setHex(n.blink > 0 && on ? 0xffa61e : 0x4a3a20);
+        var bL = (n.blink < 0 || n.blink === 2) && on, bR = n.blink > 0 && on;
+        g.userData.blink[0].m.color.setHex(bL ? 0xffb020 : 0x4a3a20);
+        g.userData.blink[0].gls.forEach(function (gl) { gl.visible = bL; });
+        g.userData.blink[1].m.color.setHex(bR ? 0xffb020 : 0x4a3a20);
+        g.userData.blink[1].gls.forEach(function (gl) { gl.visible = bR; });
       }
       if (g.userData.siren) {
         var f = Math.floor(G.t * 6) % 2;

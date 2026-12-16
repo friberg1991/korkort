@@ -7,7 +7,7 @@
 "use strict";
 (function () {
   var COL = {
-    grass: "#5e8242", grassDark: "#4e7037", walk: "#c6c2b8", curb: "#aaa69c", asph: "#4c5056", paint: "#f4f4ee",
+    grass: "#5e8242", grassDark: "#4e7037", walk: "#c6c2b8", curb: "#aaa69c", asph: "#4c5056", paint: "#f6f7f2",
     red: "#e03832", blue: "#286ee0", yellow: "#f8c628", silver: "#b0b4ba", grey: "#787c82", white: "#eceef0",
     green: "#2e9660", orange: "#ffa61e", glass: "#303a4a", tree: "#365e2a", treeLight: "#487838",
     houses: ["#9c3b32", "#d9be78", "#e0dbd0", "#a85d46", "#8c9ea8", "#cbb99f", "#e6e3da", "#9aa893"],
@@ -146,7 +146,15 @@
   };
   Course.prototype.poseAt = function (s) { var pc = this.pieceAt(s); return pc.poseAt(s - pc.s0); };
   Course.prototype.addSign = function (s, sg, env) {
-    var u = sg.u != null ? sg.u : env === "stad" ? 3.3 : env === "mv" ? 6.2 : 4.4;
+    var pc = this.pieces.length ? this.pieceAt(s) : null;
+    if (pc && (pc.kind === "junction" || pc.kind === "round") && pc.index > 0) pc = this.pieces[pc.index - 1];
+    var er = pc && pc.kind === "road" ? eR(pc) + (pc.parking ? 2.5 : 0) : 1.75;
+    var baseU = env === "stad" ? 3.3 : env === "mv" ? 6.2 : 4.4;
+    var u = sg.u != null ? sg.u : Math.max(baseU, er + (env === "stad" ? 1.25 : 2.35));
+    if (!sg.pos) {
+      var clash = this.signs.some(function (o) { return !o.pos && Math.abs(o.s - s) < 3.8 && Math.abs(o.u - u) < 1.1; });
+      if (clash) s += (pc && pc.kind === "road" && s + 4.5 > pc.s0 + pc.len - 3) ? -4.5 : 4.5;
+    }
     this.signs.push({ s: s, code: sg.code, speed: sg.speed, u: u, img: sg.code ? signImg(sg.code) : null, pos: sg.pos || null });
   };
 
@@ -637,7 +645,7 @@
       ctx.strokeStyle = pass[0];
       es.forEach(function (e) {
         // Roundabout rings drawn by drawRound should not have OSM sidewalks or ring asphalt cutting across them.
-        if (e.ring && (pass[1] === 1 || activeRbs.some(function (rb) { var q = e.pts[0]; return Math.hypot(q.x - rb.C.x, q.y - rb.C.y) < rb.g.outer + 18; }))) return;
+        if (e.ring && (pass[1] === 1 || activeRbs.some(function (rb) { return e.pts.some(function (q) { return Math.hypot(q.x - rb.C.x, q.y - rb.C.y) < rb.g.outer + 28; }); }))) return;
         var wk = mapWalk(e);
         if (pass[1] && !wk) return;
         ctx.lineWidth = mapRoadWidth(e) + pass[1] * wk; ctx.beginPath();
@@ -907,8 +915,12 @@
     pc.poseAt = function (t) { return pc.poly.at(t); };
     pc.endPose = function () { return pc.poly.at(pc.poly.len); };
     if (st.turn) return pc;   // a turning circle at the end of a street (real roads): no signs
-    course.addSign(pc.s0 + g.arm - 18, { code: "B1" }, pc.env);
-    course.addSign(pc.s0 + g.arm - 18, { code: "D3", u: (pc.env === "stad" ? 3.3 : 4.4) + 2.4 }, pc.env);
+    var prevPc = course.pieces[course.pieces.length - 1];
+    var rEdge = prevPc && prevPc.kind === "road" ? eR(prevPc) + (prevPc.parking ? 2.5 : 0) : 1.75;
+    var uB1 = Math.max(pc.env === "stad" ? 3.3 : 4.4, rEdge + (pc.env === "stad" ? 1.25 : 2.35));
+    var sSign = pc.s0 + Math.min(g.arm - g.outer - 3.5, g.arm - 15);
+    course.addSign(sSign, { code: "B1", u: uB1 }, pc.env);
+    course.addSign(sSign, { code: "D3", u: uB1 + 1.4 }, pc.env);
     return pc;
   }
 
@@ -1175,7 +1187,7 @@
   // ---------- faults ----------
   var FAULT_INFO = {
     reverse: "På motorväg och motortrafikled är det förbjudet att vända och backa.",
-    shoulder: "Innan du byter körfält: titta i backspegeln och sidospegeln och gör en skuldertitt över axeln. Speglarna ser inte döda vinkeln snett bakom bilen.",
+    shoulder: "Innan du byter körfält: titta i backspegeln och sidospegeln, blinka och se till att ingen bil ligger snett bakom dig.",
     horse: "Hästar kan bli rädda av ljud och snabba rörelser. Sakta in och kör förbi med stort avstånd i sidled.",
     speed: "Håll hastighetsgränsen. Skylten gäller från där den står, så sakta in innan du når den.",
     yield: "Du hade väjningsplikt. Den som har väjningsplikt ska sakta in eller stanna i god tid och låta den andra köra först.",
@@ -1690,10 +1702,6 @@
       var dirC = lane > G.lane ? 1 : -1;
       if (p.blink !== dirC) fault("lane:" + pc.index, "Blinka innan du byter körfält eller kör ut för att köra om.", false);
       else p.blinkOffAt = G.t + 1.5;
-      var S3 = window.SPEL3D;
-      if (store.view3d && !touchUI && G.lesson.id !== "halka" && !pc.st.popup && S3 && S3.looked && S3.ready() && !S3.looked(dirC, G.t - 5))
-        fault("shoulder:" + pc.index, dirC < 0 ? "Ingen skuldertitt åt vänster! Håll Z, eller dra med musen, och titta över axeln innan du byter körfält."
-          : "Ingen skuldertitt åt höger! Håll X, eller dra med musen, och titta över axeln innan du byter körfält.", false);
     }
     G.lane = lane; G.lanePiece = pc.index;
     // Turn lanes: the lane the car is in on the last stretch before the crossing.
@@ -2390,6 +2398,8 @@
       if (togo > -3 && togo < n.v * 2.6 + 6) {
         if (pc.light && n.arm !== 90) return;   // their red is our green
         fault("yield:" + pc.index, pc.light ? "Mötande trafik som kör rakt fram har företräde när du svänger vänster!" :
+          st.utfart ? "Utfartsregeln! När du kör ut från ett gångfartsområde eller en utfart har du väjningsplikt mot alla." :
+          st.ctrl === "hoger" && !pc.arms[180] ? "Högerregeln gäller även i oskyltade T-korsningar! Bilen från höger hade företräde." :
           st.ctrl === "hoger" ? "Högerregeln! Bilen från höger hade företräde." : "Du lämnade inte företräde!", true);
       }
     });
@@ -2441,6 +2451,7 @@
         var eta = Math.max(1.5, (pc.joinT - t) / Math.max(p.v, 6)) * (sp.eta || 1);
         var car = new PolyCar({ poly: poly, t: Math.max(0, (tc > 0 ? tc : lead + 20) - vt * eta), v: vt, vt: vt, prio: true, stopT: -1, owner: pc, color: sp.color });
         car.tConf = tc;
+        car.rbExitT = Math.max(0, poly.len - (st.rb && st.real ? 75 : 42));
         G.npcs.push(car); pc.npcs.push(car);
       });
     }
@@ -2663,6 +2674,7 @@
     } else n.waitT = 0;
     n.v = vt > n.v ? Math.min(vt, n.v + 2.5 * dt) : Math.max(vt, n.v - 7 * dt);
     n.t += n.v * dt;
+    if (n.rbExitT != null) n.blink = n.t >= n.rbExitT ? 1 : 0;
     if (n.t > n.poly.len) n.gone = true;
   }
   function updateWalker(n, dt) {
@@ -3255,6 +3267,10 @@
         ctx.stroke();
       }
       disc(COL.curb, 0, 0, g.island + 0.35); disc(COL.grass, 0, 0, g.island);
+      if (g.outer - g.island > 7.5 && !pc.st.turn) {
+        ctx.save(); ctx.strokeStyle = COL.paint; ctx.lineWidth = 0.14; ctx.setLineDash([2.5, 2.5]);
+        ctx.beginPath(); ctx.arc(0, 0, (g.island + 1.35 + g.outer) * 0.5, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+      }
       if (!painting3d) {
         var tk = Math.min(1, g.island / 7.5);
         disc(COL.tree, 1.2 * tk, -0.8 * tk, 2.8 * tk); disc(COL.treeLight, 0.6 * tk, -1.4 * tk, 1.5 * tk);
@@ -3550,6 +3566,12 @@
         to = "Till " + g.to + (left != null ? " · " + (left > 950 ? (left / 1000).toFixed(1).replace(".", ",") + " km" : Math.max(10, Math.round(left / 10) * 10) + " m") : "");
         key = arrow + dist + into + to;
       }
+      var pendG = G.course.pending, gpsRule = "", gpsRuleKey = "";
+      if (pendG && pendG.s0 - G.p.s <= 160 && !G.lesson.exam) {
+        if (pendG.kind === "round") { gpsRule = pendG.st.turn ? "Vändplan" : "Cirkulationsplats · väjningsplikt"; gpsRuleKey = "vaj"; }
+        else if (pendG.kind === "junction") { gpsRuleKey = pendG.st.utfart ? "utfart" : pendG.ctrl; gpsRule = CTRL_LABEL[gpsRuleKey] || ""; }
+      }
+      key += "|" + gpsRule;
       if (key === G.gpsKey) return;
       G.gpsKey = key;
       G.gpsHud = { arr: arrow, dist: dist, into: into, street: g.into || g.to || "", done: g.left === 0, turn: g.turn, exit: g.exit };
@@ -3558,6 +3580,10 @@
       document.getElementById("gpsArrow").style.fontSize = g.exit ? "18px" : "";
       document.getElementById("gpsDist").textContent = dist;
       document.getElementById("gpsInto").textContent = into;
+      var gpsRuleEl = document.getElementById("gpsRule");
+      gpsRuleEl.textContent = gpsRule;
+      gpsRuleEl.hidden = !gpsRule;
+      gpsRuleEl.className = "nh-rule" + (gpsRuleKey === "hoger" ? " rule-hoger" : gpsRuleKey === "huvud" ? " rule-huvud" : gpsRuleKey === "stopp" ? " rule-stopp" : gpsRuleKey === "vaj" || gpsRuleKey === "utfart" ? " rule-vaj" : "");
       document.getElementById("gpsTo").textContent = to;
     }
   }
@@ -3655,14 +3681,15 @@
     if (!G || G.gps || G.lesson.exam || G.lesson.id === "skyltar") { navHintEl.hidden = true; return; }
     var pend = G.course.pending;
     if (!pend || pend.s0 - G.p.s > 160) { navHintEl.hidden = true; G.nhKey = null; return; }
-    var arr, main, rule;
+    var arr, main, rule, ruleKey = "";
     if (pend.kind === "round") {
       if (pend.st.turn) { arr = "↺"; main = "Vändplan"; rule = "Kör runt och tillbaka"; }
-      else { arr = "⟳" + pend.want; main = "Avfart " + pend.want; rule = "Cirkulationsplats"; }
+      else { arr = "⟳" + pend.want; main = "Avfart " + pend.want; rule = "Cirkulationsplats · väjningsplikt"; ruleKey = "vaj"; }
     } else if (pend.kind === "junction") {
       arr = ARROW[pend.want] || "↑";
       main = pend.want === 0 ? "Rakt fram" : pend.want === 1 ? "Sväng höger" : "Sväng vänster";
-      rule = CTRL_LABEL[pend.st.utfart ? "utfart" : pend.ctrl] || "";
+      ruleKey = pend.st.utfart ? "utfart" : pend.ctrl;
+      rule = CTRL_LABEL[ruleKey] || "";
     } else { navHintEl.hidden = true; return; }
     var key = arr + "|" + main + "|" + rule;
     if (key !== G.nhKey) {
@@ -3671,6 +3698,7 @@
       nhArr.style.fontSize = pend.kind === "round" && !pend.st.turn ? "17px" : "";
       nhMain.textContent = main;
       nhRule.textContent = rule;
+      nhRule.className = "nh-rule" + (ruleKey === "hoger" ? " rule-hoger" : ruleKey === "huvud" ? " rule-huvud" : ruleKey === "stopp" ? " rule-stopp" : ruleKey === "vaj" || ruleKey === "utfart" ? " rule-vaj" : "");
     }
     navHintEl.hidden = false;
   }
@@ -3949,7 +3977,7 @@
     render();
   }
   var WEAK = {
-    yield: ["Väjningsplikt", "stad"], stop: ["Stopplikt", "stad"], red: ["Trafikljus", "stad"], ped: ["Övergångsställen", "stad"], turn: ["Fart i svängar", "stad"],
+    yield: ["Väjningsplikt & högerregeln", "hogerregeln"], stop: ["Stopplikt", "stad"], red: ["Trafikljus", "stad"], ped: ["Övergångsställen", "stad"], turn: ["Fart i svängar", "stad"],
     speed: ["Hastighet", "land"], close: ["Avstånd", "land"], solid: ["Heldragen linje", "land"], keepRight: ["Hålla till höger", "motorvag"],
     route: ["Följa vägbeskrivningen", "rondell"], blink: ["Blinkers", "rondell"], lane: ["Byta körfält", "motorvag"], merge: ["Påfart", "motorvag"],
     accel: ["Påfart", "motorvag"], exit: ["Avfart", "motorvag"], rail: ["Järnvägskorsning", "special"], amb: ["Utryckningsfordon", "special"],
@@ -3957,7 +3985,7 @@
     tram: ["Spårvagn", "cykel"], park: ["Parkering", "parkering"], sign: ["Vägmärken", "skyltar"], overtake: ["Omkörningsförbud", "vagarbete"],
     works: ["Vägarbete", "vagarbete"], police: ["Polisens tecken", "polis"], camera: ["Hastighet", "polis"], accident: ["Hinder och olyckor", "polis"],
     turnLane: ["Körfält i korsning", "stad"], verge: ["Bil på vägrenen", "polis"], glare: ["Helljus", "natt"], aqua: ["Vatten på vägen", "regn"],
-    reverse: ["Backning", "parkering"], shoulder: ["Skuldertitt & döda vinkeln", "filbyte"], horse: ["Hästar på vägen", "land"]
+    reverse: ["Backning", "parkering"], shoulder: ["Filbyte & döda vinkeln", "filbyte"], horse: ["Hästar på vägen", "land"]
   };
   function weakPoints() {
     var fc = store.faultCounts || {}, box = document.getElementById("weak"); box.innerHTML = "";
@@ -4479,6 +4507,47 @@
         { type: "junction", ctrl: "ljus", want: -1, good: "Bra vänstersväng!" },
         { type: "road", len: 130, finish: true, say: [[10, "Bra kört! Stanna här vid kanten."]] }
       ] },
+    { id: "hogerregeln", icon: "➡️", name: "Högerregeln", what: "Öva högerregeln och alla vanliga fällor: T-korsning, huvudled upphör och utfart",
+      steps: [
+        { type: "road", env: "stad", limit: 50, len: 140, signs: [{ s: 8, speed: 50 }],
+          say: [[0, "Välkommen till övningen om högerregeln! När en korsning saknar skyltar och trafikljus gäller alltid högerregeln."],
+                [55, "I nästa oskyltade korsning ska vi rakt fram. Släpp fram bilen från höger — bilen från vänster ska vänta på dig."]] },
+        { type: "junction", ctrl: "hoger", want: 0, good: "Perfekt! Du släppte fram bilen från höger, och bilen från vänster väntade.",
+          npcs: [{ from: "right", to: "straight" }, { from: "left", to: "straight", prio: false }] },
+        { type: "road", len: 150,
+          say: [[10, "Se upp för en klassisk fälla: en oskyltad T-korsning där vägen fortsätter rakt fram, med en gata in från höger."],
+                [72, "Många tror att rakt fram alltid går först, men utan skyltar gäller högerregeln! Släpp fram bilen från höger."]] },
+        { type: "junction", ctrl: "hoger", left: false, want: 0, good: "Snyggt! Högerregeln gäller i oskyltade T-korsningar också, även när du kör rakt fram.",
+          npcs: [{ from: "right", to: "left" }] },
+        { type: "road", len: 150,
+          say: [[10, "Nu ska vi svänga vänster i nästa oskyltade korsning. Blinka vänster i god tid."],
+                [72, "Vid vänstersväng måste du släppa fram både bilen från höger och mötande trafik som kör rakt fram."]] },
+        { type: "junction", ctrl: "hoger", want: -1, good: "Bra vänstersväng! Du höll koll på både högerregeln och mötande.",
+          npcs: [{ from: "right", to: "straight" }, { from: "fwd", to: "straight", eta: 1.4 }] },
+        { type: "road", len: 140, signs: [{ s: 10, code: "B4" }],
+          say: [[10, "Den gula romben visar att vi nu kör på huvudled. I korsningen här har bilar från sidan väjningsplikt mot oss."]] },
+        { type: "junction", ctrl: "huvud", want: 0, good: "Rätt, du körde på huvudled så sidobilen fick vänta.",
+          npcs: [{ from: "right", to: "straight", prio: false }] },
+        { type: "road", len: 160, signs: [{ s: 25, code: "B5" }],
+          say: [[22, "Skylten med ett svart streck betyder att huvudleden upphör!"],
+                [75, "Redan i nästa oskyltade korsning gäller högerregeln igen. Vi ska rakt fram — släpp fram från höger."]] },
+        { type: "junction", ctrl: "hoger", want: 0, good: "Superbra! Du såg att huvudleden upphörde och bytte direkt till högerregeln.",
+          npcs: [{ from: "right", to: "straight" }] },
+        { type: "road", len: 130, limit: 7, signs: [{ s: 8, code: "E9" }, { s: 112, code: "E10" }],
+          say: [[6, "Nu är vi i ett gångfartsområde. Kör i gångfart. När vi kör ut ur området gäller utfartsregeln."],
+                [65, "Vid utfart har du väjningsplikt mot trafik från både vänster och höger, även utan väjningspliktsskylt. Vi ska svänga höger."]] },
+        { type: "junction", ctrl: "vaj", utfart: true, want: 1, good: "Helt rätt! Vid utfart väjer man åt båda hållen.",
+          npcs: [{ from: "left", to: "straight", eta: 1.1 }, { from: "right", to: "straight", eta: 1.7 }] },
+        { type: "road", len: 150, limit: 50, signs: [{ s: 8, speed: 50 }],
+          say: [[10, "Här kommer en vanlig korsning med väjningsplikt. Trekanten med spetsen nedåt och hajtänderna betyder att du väjer för båda sidor. Vi svänger höger."]] },
+        { type: "junction", ctrl: "vaj", want: 1, good: "Snyggt! Tydlig väjningsplikt.",
+          npcs: [{ from: "left", to: "straight", eta: 1.1 }] },
+        { type: "road", len: 150,
+          say: [[12, "Sista korsningen: inga skyltar, bara ett enkelt villaområde. Vad gäller? Högerregeln! Släpp fram från höger och kör rakt fram."]] },
+        { type: "junction", ctrl: "hoger", want: 0, good: "Klockrent! Du har bra koll på högerregeln nu.",
+          npcs: [{ from: "right", to: "straight" }, { from: "left", to: "straight", prio: false }] },
+        { type: "road", len: 130, finish: true, say: [[10, "Grymt jobbat med högerregeln! Stanna här vid kanten."]] }
+      ] },
     { id: "land", icon: "🌲", name: "Landsväg", what: "Hastighet, avstånd, älg, omkörning och väjningsplikt",
       steps: [
         { type: "road", env: "stad", limit: 50, len: 100, signs: [{ s: 8, speed: 50 }, { s: 92, code: "E6" }],
@@ -4600,17 +4669,17 @@
           say: [[70, "En bil har fått motorstopp på vägrenen. Sakta in och ge den gott om plats."]] },
         { type: "road", len: 150, finish: true, say: [[10, "Det var en händelserik tur! Stanna här vid kanten."]] }
       ] },
-    { id: "filbyte", icon: "👀", name: "Filbyte och döda vinkeln", what: "Speglar, blinker och skuldertitt innan du byter körfält", start: { s: 8, v: 50, d: 3.5 },
+    { id: "filbyte", icon: "👀", name: "Filbyte och döda vinkeln", what: "Speglar, blinker och att hitta en säker lucka vid filbyte", start: { s: 8, v: 50, d: 3.5 },
       steps: [
         { type: "mv", env: "mv", limit: 110, len: 330, acc: 230, signs: [{ s: 4, code: "E1" }, { s: 140, speed: 110 }],
           ahead: [{ s: -40, v: 95 }, { s: 60, v: 95 }, { s: 150, v: 95 }, { s: 240, v: 95 }],
-          say: [[0, "Före varje filbyte: backspegel, sidospegel, blinker och en skuldertitt över axeln. På datorn i 3D håller du Z för vänster och X för höger."],
-                [110, "Blinka vänster, titta över vänster axel och glid in i en lucka."]] },
+          say: [[0, "Före varje filbyte: kolla i backspegeln och sidospegeln, blinka och se till att det finns en bra lucka."],
+                [110, "Blinka vänster när det är fritt och glid lugnt in i en lucka."]] },
         { type: "mv", len: 620, ahead: [{ s: 240, v: 78, kind: "truck" }], behind: [{ at: 90, d: -3.5, v: 120, back: 60 }, { at: 200, d: -3.5, v: 118, back: 40 }],
-          say: [[10, "Lastbilen framför kör långsamt. En bil kan ligga snett bakom dig där speglarna inte ser, i döda vinkeln. Titta över axeln innan du kör ut."],
-                [430, "När du är förbi: blinka höger, titta över höger axel och kör tillbaka."]] },
+          say: [[10, "Lastbilen framför kör långsamt. Håll koll på trafiken i vänsterfilen och döda vinkeln innan du blinkar och kör ut."],
+                [430, "När du är förbi med god marginal: blinka höger och kör tillbaka till höger körfält."]] },
         { type: "mv", len: 420, dec: [220, 410],
-          say: [[20, "Nu tar vi avfarten. Byt till högra körfältet: spegel, blinker och skuldertitt åt höger."]] }
+          say: [[20, "Nu tar vi avfarten. Blinka höger och byt till högra körfältet."]] }
       ] },
     { id: "natt", icon: "🌙", name: "Mörkerkörning", what: "Halvljus och helljus, blända av för mötande, fotgängare utan reflex", weather: "night",
       steps: [
