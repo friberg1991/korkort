@@ -4121,14 +4121,15 @@
       area.name = H.name; area.lat = H.lat; area.lon = H.lon; homeAreas[id] = area; then(area);
     }).catch(function () { homeBusy = false; eskMsg(msgId, H.file ? "Kunde inte läsa in kartan över " + H.name + ". Försök igen." : "Kartservrarna svarar inte just nu. Försök igen om en stund."); });
   }
-  function driveHome(id, dest) {
+  function driveHome(id, dest, at) {
     withHome(id, dest ? "gpsMsg" : "eskilMsg", function (area) {
-      realArea = area; realDest = dest || null; realAt = null;
+      realArea = area; realDest = dest || null; realAt = at || null;
       startLesson(LESSONS.findIndex(function (L) { return L.real; }));
     });
   }
   document.getElementById("eskil").addEventListener("click", function () { driveHome("eskilstuna", null); });
   document.getElementById("skog").addEventListener("click", function () { driveHome("skogstorp", null); });
+  document.getElementById("anell").addEventListener("click", function () { driveHome("skogstorp", null, { x: 299, y: 564 }); });
   // Streets driven to lately, newest first; older saves held only Eskilstuna's names.
   function gpsLast() { return (store.gpsLast || []).map(function (x) { return typeof x === "string" ? { p: "eskilstuna", n: x } : x; }); }
   function gpsButton(box, n) {
