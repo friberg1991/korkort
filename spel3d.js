@@ -1005,6 +1005,30 @@
     var plinthCol = new T.Color(0x74716c), flatRoofCols = [new T.Color(0x464b52), new T.Color(0x55524c), new T.Color(0x3b4047)];
     var indStyles = [6, 6, 2, 3];
     var facadeBaseCols = [0x9c3b32, 0xd9be78, 0xe0dbd0, 0xa85d46, 0x8c9ea8, 0xcbb99f, 0xe6e3da, 0x9aa893].map(function (c) { return new T.Color(c); });
+    if (!treeParts) {
+      var lg = new T.IcosahedronGeometry(1, 1).toNonIndexed(), lpos = lg.attributes.position;
+      for (var li = 0; li < lpos.count; li++) {
+        var lx = lpos.getX(li), ly = lpos.getY(li), lz = lpos.getZ(li);
+        var ls = 1 + 0.16 * Math.sin(lx * 5.1 + ly * 3.7) * Math.cos(lz * 4.3);
+        lpos.setXYZ(li, lx * ls, ly * ls, lz * ls);
+      }
+      lg.computeVertexNormals();
+      var sg2 = new T.ConeGeometry(1, 1, 10, 1, true).toNonIndexed(), spos = sg2.attributes.position;
+      for (var si = 0; si < spos.count; si++) {
+        var sx2 = spos.getX(si), sy2 = spos.getY(si), sz2 = spos.getZ(si);
+        if (sy2 < 0) {
+          var sIdx = Math.round(Math.atan2(sz2, sx2) * 5 / Math.PI);
+          var sr2 = 1 + ((sIdx & 1) ? 0.18 : -0.14);
+          spos.setXYZ(si, sx2 * sr2, sy2 - 0.11, sz2 * sr2);
+        }
+      }
+      sg2.computeVertexNormals();
+      treeParts = {
+        crown: keep(lg),
+        trunk: keep(new T.CylinderGeometry(0.13, 0.24, 1.0, 7).toNonIndexed()),
+        spruce: keep(sg2)
+      };
+    }
     hs.forEach(function (h) {
       if (h.hide) { hidden++; return; }
       var P = h.pts, n = P.length, area = 0, i;
@@ -1123,7 +1147,8 @@
         pos.push(ax, ay, az, bx, by, bz, cx2, cy2, cz2);
         for (var k2 = 0; k2 < 3; k2++) { nrm.push(fx / fl, fy / fl, fz / fl); col.push(cObj.r, cObj.g, cObj.b); }
       };
-      if (n === 4 && big < 360 && !isInd && !isChurch) {
+      var flatGarage = isShed && (h.id % 3 !== 0);
+      if (n === 4 && big < 360 && !isInd && !isChurch && !flatGarage) {
         // Authentic Swedish gable roof (sadeltak) with overhanging eaves (takfot), gable walls & brick chimney.
         var l01 = Math.hypot(P[1].x - P[0].x, P[1].y - P[0].y), l12 = Math.hypot(P[2].x - P[1].x, P[2].y - P[1].y);
         var o = l01 >= l12 ? 0 : 1;
@@ -1167,7 +1192,7 @@
           pushPart(pos, nrm, col, busParts.box, chX, topG - 0.5, chZ, 1, 0, 0, 0.72, 0, 0.60, 1.45, 0.60, chimCol);
           pushPart(pos, nrm, col, busParts.box, chX, topG + 0.96, chZ, 1, 0, 0, 0.06, 0, 0.70, 0.10, 0.70, chimCap);
         }
-      } else if ((big < 360 && !isInd) || isChurch) {
+      } else if (((big < 360 && !isInd) || isChurch) && !flatGarage) {
         // Hip roof rising to centre; churches also get a tall Swedish tower with copper spire.
         var cx = 0, cz = 0;
         P.forEach(function (q) { cx += q.x; cz += q.y; }); cx /= n; cz /= n;
@@ -1191,14 +1216,14 @@
         tris.forEach(function (t) {
           t.forEach(function (ix) { pos.push(P[ix].x, H, P[ix].y); nrm.push(0, 1, 0); col.push(rc.r, rc.g, rc.b); });
         });
-        // Raised roof parapet rim and rooftop HVAC/skylight units on larger flat-roofed blocks.
+        // Raised roof parapet rim (or dark garage fascia) and rooftop HVAC/skylight units on larger flat-roofed blocks.
         if (!busParts) busParts = { box: new T.BoxGeometry(1, 1, 1).toNonIndexed() };
-        var parCol = new T.Color(0x63686f);
+        var parCol = new T.Color(flatGarage ? 0x282c32 : 0x63686f);
         for (i = 0; i < n; i++) {
           var pa = P[i], pb = P[(i + 1) % n], pdx = pb.x - pa.x, pdy = pb.y - pa.y, pl = Math.hypot(pdx, pdy);
-          if (pl < 1.5) continue;
+          if (pl < 1.2) continue;
           var pnx = pdy / pl * sgn, pnz = -pdx / pl * sgn, pang = Math.atan2(pdy, pdx);
-          pushPart(pos, nrm, col, busParts.box, (pa.x + pb.x) * 0.5 - pnx * 0.18, H, (pa.y + pb.y) * 0.5 - pnz * 0.18, Math.cos(pang), Math.sin(pang), 0, 0.24, 0, pl + 0.1, 0.48, 0.36, parCol);
+          pushPart(pos, nrm, col, busParts.box, (pa.x + pb.x) * 0.5 - pnx * (flatGarage ? 0.05 : 0.18), H, (pa.y + pb.y) * 0.5 - pnz * (flatGarage ? 0.05 : 0.18), Math.cos(pang), Math.sin(pang), 0, flatGarage ? 0.08 : 0.24, 0, pl + 0.12, flatGarage ? 0.22 : 0.48, flatGarage ? 0.18 : 0.36, parCol);
         }
         if (big > 500) {
           var hvacC = new T.Color(0x7c838b), hvacD = new T.Color(0x41474e);
@@ -1227,22 +1252,59 @@
           var e1x = fx0 - fca * bestE.len * 0.44, e1z = fz0 - fsa * bestE.len * 0.44;
           var e2x = fx0 + fca * bestE.len * 0.44, e2z = fz0 + fsa * bestE.len * 0.44;
           if (!api.onStreet(A, fx0, fz0, 1.3) && !api.onStreet(A, e1x, e1z, 1.1) && !api.onStreet(A, e2x, e2z, 1.1)) {
-            var useFence = (h.id % 9) < 5;
+            var useFence = (h.id % 10) < 3;
             if (useFence) {
-              var fenceC = new T.Color([0xf0ede6, 0x96382e, 0x8a6d4f][h.id % 3]);
-              pushPart(pos, nrm, col, busParts.box, fx0, 0, fz0, fca, fsa, 0, 0.80, 0, bestE.len * 0.90, 0.14, 0.08, fenceC);
-              pushPart(pos, nrm, col, busParts.box, fx0, 0, fz0, fca, fsa, 0, 0.42, 0, bestE.len * 0.90, 0.14, 0.08, fenceC);
-              for (var fp = -bestE.len * 0.44; fp <= bestE.len * 0.45; fp += 1.4) {
-                pushPart(pos, nrm, col, busParts.box, fx0, 0, fz0, fca, fsa, fp, 0.54, 0, 0.13, 1.08, 0.11, fenceC);
+              if (h.id % 3 === 0) {
+                // White horizontal wooden privacy plank fence (plank), common on Swedish corner lots.
+                var plankC = new T.Color(0xf1efe8), plankCap = new T.Color(0xdad6cc);
+                for (var plY = 0.24; plY <= 1.28; plY += 0.26) {
+                  pushPart(pos, nrm, col, busParts.box, fx0, 0, fz0, fca, fsa, 0, plY, 0, bestE.len * 0.88, 0.21, 0.09, plankC);
+                }
+                pushPart(pos, nrm, col, busParts.box, fx0, 0, fz0, fca, fsa, 0, 1.44, 0, bestE.len * 0.90, 0.07, 0.13, plankCap);
+                for (var fp2 = -bestE.len * 0.43; fp2 <= bestE.len * 0.44; fp2 += 2.1) {
+                  pushPart(pos, nrm, col, busParts.box, fx0, 0, fz0, fca, fsa, fp2, 0.72, 0, 0.12, 1.44, 0.12, plankC);
+                }
+              } else {
+                var fenceC = new T.Color([0xf0ede6, 0x96382e, 0x8a6d4f][h.id % 3]);
+                pushPart(pos, nrm, col, busParts.box, fx0, 0, fz0, fca, fsa, 0, 0.80, 0, bestE.len * 0.90, 0.14, 0.08, fenceC);
+                pushPart(pos, nrm, col, busParts.box, fx0, 0, fz0, fca, fsa, 0, 0.42, 0, bestE.len * 0.90, 0.14, 0.08, fenceC);
+                for (var fp = -bestE.len * 0.44; fp <= bestE.len * 0.45; fp += 1.4) {
+                  pushPart(pos, nrm, col, busParts.box, fx0, 0, fz0, fca, fsa, fp, 0.54, 0, 0.13, 1.08, 0.11, fenceC);
+                }
               }
             } else {
-              var hCols = [new T.Color(0x285225), new T.Color(0x32612d), new T.Color(0x3a6e34)];
-              for (var hs2 = 0; hs2 < 4; hs2++) {
-                var hoff = (-0.34 + hs2 * 0.225) * bestE.len, sw2 = bestE.len * 0.25, sh2 = 1.06 + ((h.id + hs2) % 3) * 0.11;
-                var hc2 = hCols[(h.id + hs2) % hCols.length];
-                pushPart(pos, nrm, col, busParts.box, fx0, 0, fz0, fca, fsa, hoff, sh2 * 0.5, ((hs2 % 2) - 0.5) * 0.12, sw2, sh2, 0.72, hc2);
-                pushPart(pos, nrm, col, busParts.box, fx0, 0, fz0, fca, fsa, hoff, sh2 + 0.08, ((hs2 % 2) - 0.5) * 0.12, sw2 * 0.85, 0.20, 0.48, hCols[(h.id + hs2 + 1) % hCols.length]);
+              // Lush clipped Swedish garden hedges (häckar) in varied heights, with stone retaining walls on ~1/3.
+              var hCols = [new T.Color(0x3a6827), new T.Color(0x487a30), new T.Color(0x558b3a), new T.Color(0x315b22)];
+              var lowHedge = (h.id % 4 === 1), wallBase = !lowHedge && (h.id % 3 === 0);
+              var baseH = lowHedge ? 0.82 : (1.35 + (h.id % 3) * 0.18);
+              var yBase = wallBase ? 0.30 : 0;
+              if (wallBase) {
+                var wallC = new T.Color((h.id % 6 === 0) ? 0x8c8a83 : 0x9a9c98);
+                pushPart(pos, nrm, col, busParts.box, fx0, 0, fz0, fca, fsa, 0, 0.17, 0, bestE.len * 0.90, 0.34, 0.54, wallC);
               }
+              for (var hs2 = 0; hs2 < 5; hs2++) {
+                var hoff = (-0.36 + hs2 * 0.18) * bestE.len, sw2 = bestE.len * 0.21;
+                var sh2 = baseH + ((h.id + hs2) % 3) * 0.09;
+                var hc2 = hCols[(h.id + hs2) % hCols.length], hcTop = hCols[(h.id + hs2 + 1) % hCols.length];
+                pushPart(pos, nrm, col, busParts.box, fx0, yBase, fz0, fca, fsa, hoff, sh2 * 0.48, ((hs2 % 2) - 0.5) * 0.08, sw2, sh2 * 0.96, 0.72, hc2);
+                pushPart(pos, nrm, col, treeParts.crown, fx0, yBase, fz0, fca, fsa, hoff, sh2 * 0.86, ((hs2 % 2) - 0.5) * 0.08, sw2 * 0.52, 0.32, 0.46, hcTop);
+              }
+            }
+            // Mailbox (postlåda), pyramidal thuja evergreens, or green kabelskåp along the border ends.
+            if (h.id % 2 === 0 && !api.onStreet(A, e2x, e2z, 1.4)) {
+              var mbC = new T.Color(h.id % 4 === 0 ? 0x22262c : 0x2c4a38), mpC = new T.Color(0x525860);
+              pushPart(pos, nrm, col, busParts.box, e2x, 0, e2z, fca, fsa, 0.25, 0.52, 0, 0.07, 1.04, 0.07, mpC);
+              pushPart(pos, nrm, col, busParts.box, e2x, 0, e2z, fca, fsa, 0.25, 1.08, 0, 0.22, 0.30, 0.16, mbC);
+            }
+            if (h.id % 4 === 0 && !api.onStreet(A, e1x, e1z, 1.6)) {
+              var th1 = new T.Color(0x244d24), th2 = new T.Color(0x2f5e2c);
+              [0, 0.78].forEach(function (to, ti) {
+                var txp = e1x - fca * to, tzp = e1z - fsa * to, thH = 2.6 + ((h.id + ti) % 2) * 0.45;
+                pushPart(pos, nrm, col, treeParts.spruce, txp, 0, tzp, 1, 0, 0, thH * 0.45, 0, 0.55, thH * 0.90, 0.55, th1);
+                pushPart(pos, nrm, col, treeParts.spruce, txp, 0, tzp, 1, 0, 0, thH * 0.72, 0, 0.40, thH * 0.62, 0.40, th2);
+              });
+            } else if (h.id % 7 === 0 && !api.onStreet(A, e1x, e1z, 1.4)) {
+              pushPart(pos, nrm, col, busParts.box, e1x, 0, e1z, fca, fsa, -0.25, 0.45, 0, 0.42, 0.90, 0.28, new T.Color(0x273c30));
             }
           }
         }
@@ -1252,30 +1314,6 @@
     var tr = api.treesNear(A, tx * TILE + TILE / 2, ty * TILE + TILE / 2, TILE / 2).filter(function (t) {
       return Math.floor(t.x / TILE) === tx && Math.floor(t.y / TILE) === ty;
     });
-    if (!treeParts) {
-      var lg = new T.IcosahedronGeometry(1, 1).toNonIndexed(), lpos = lg.attributes.position;
-      for (var li = 0; li < lpos.count; li++) {
-        var lx = lpos.getX(li), ly = lpos.getY(li), lz = lpos.getZ(li);
-        var ls = 1 + 0.16 * Math.sin(lx * 5.1 + ly * 3.7) * Math.cos(lz * 4.3);
-        lpos.setXYZ(li, lx * ls, ly * ls, lz * ls);
-      }
-      lg.computeVertexNormals();
-      var sg2 = new T.ConeGeometry(1, 1, 10, 1, true).toNonIndexed(), spos = sg2.attributes.position;
-      for (var si = 0; si < spos.count; si++) {
-        var sx2 = spos.getX(si), sy2 = spos.getY(si), sz2 = spos.getZ(si);
-        if (sy2 < 0) {
-          var sIdx = Math.round(Math.atan2(sz2, sx2) * 5 / Math.PI);
-          var sr2 = 1 + ((sIdx & 1) ? 0.18 : -0.14);
-          spos.setXYZ(si, sx2 * sr2, sy2 - 0.11, sz2 * sr2);
-        }
-      }
-      sg2.computeVertexNormals();
-      treeParts = {
-        crown: keep(lg),
-        trunk: keep(new T.CylinderGeometry(0.13, 0.24, 1.0, 7).toNonIndexed()),
-        spruce: keep(sg2)
-      };
-    }
     var greens = [0x2f5724, 0x3b662b, 0x467332, 0x335c2c, 0x284e26];
     var greensHi = [0x427032, 0x4f7f3a, 0x5c8c44, 0x457239, 0x386332];
     var brown = new T.Color(0x5e4028), pineLo = new T.Color(0x563824), pineHi = new T.Color(0x9b5632);
@@ -1283,23 +1321,25 @@
     var spruce1 = new T.Color(0x1b371e), spruce2 = new T.Color(0x224325), spruce3 = new T.Color(0x29502c), spruce4 = new T.Color(0x315c34), spruce5 = new T.Color(0x3a683c);
     var pineTop1 = new T.Color(0x244726), pineTop2 = new T.Color(0x315931);
     var birchLo = new T.Color(0x4d7d38), birchMid = new T.Color(0x5e9044), birchHi = new T.Color(0x72a354);
-    var bloomCols = [new T.Color(0xf4efe8), new T.Color(0xe9a6b4), new T.Color(0xf2d974)];
+    var bloomCols = [new T.Color(0x9b6ec2), new T.Color(0x7d4ca6), new T.Color(0xe9a6b4), new T.Color(0xf4efe8)];
     tr.forEach(function (t) {
       if (t.hide) { hidden++; return; }
       var kind = t.kind || (t.sp ? "spruce" : "leaf"), parts;
       var ta = (t.id % 17) * 0.37, tc = Math.cos(ta), ts = Math.sin(ta);
       if (kind === "bush") {
-        var bc = new T.Color([0x2d5724, 0x38682b, 0x264b22, 0x427332][t.id % 4]);
-        var bcHi = new T.Color([0x3d6d31, 0x4a7d39, 0x34612f, 0x538740][t.id % 4]);
+        var bc = new T.Color([0x366625, 0x45792e, 0x2d5921, 0x4f8436][t.id % 4]);
+        var bcHi = new T.Color([0x477b34, 0x568d3d, 0x3b6b2b, 0x619945][t.id % 4]);
         parts = [
-          [treeParts.crown, t.r * 0.92, t.r * 0.66, t.r * 0.50, bc, 0, 0, true],
-          [treeParts.crown, t.r * 0.68, t.r * 0.54, t.r * 0.45, bcHi, tc * t.r * 0.45, ts * t.r * 0.45, true],
-          [treeParts.crown, t.r * 0.60, t.r * 0.48, t.r * 0.40, bc, -ts * t.r * 0.38, tc * t.r * 0.38, true]
+          [treeParts.crown, t.r * 0.96, t.r * 0.70, t.r * 0.52, bc, 0, 0, true],
+          [treeParts.crown, t.r * 0.72, t.r * 0.58, t.r * 0.48, bcHi, tc * t.r * 0.46, ts * t.r * 0.46, true],
+          [treeParts.crown, t.r * 0.64, t.r * 0.52, t.r * 0.44, bc, -ts * t.r * 0.40, tc * t.r * 0.40, true],
+          [treeParts.crown, t.r * 0.56, t.r * 0.48, t.r * 0.58, bcHi, -tc * t.r * 0.32, -ts * t.r * 0.32, true]
         ];
-        if (t.id % 4 === 0) {
+        if (t.id % 3 === 0) {
           var blC = bloomCols[t.id % bloomCols.length];
-          parts.push([treeParts.crown, t.r * 0.22, t.r * 0.18, t.r * 0.88, blC, tc * t.r * 0.25, ts * t.r * 0.25, false]);
-          parts.push([treeParts.crown, t.r * 0.19, t.r * 0.16, t.r * 0.72, blC, -tc * t.r * 0.32, ts * t.r * 0.22, false]);
+          parts.push([treeParts.crown, t.r * 0.24, t.r * 0.20, t.r * 0.92, blC, tc * t.r * 0.24, ts * t.r * 0.24, false]);
+          parts.push([treeParts.crown, t.r * 0.21, t.r * 0.18, t.r * 0.78, blC, -tc * t.r * 0.30, ts * t.r * 0.22, false]);
+          parts.push([treeParts.crown, t.r * 0.20, t.r * 0.18, t.r * 0.84, blC, ts * t.r * 0.28, -tc * t.r * 0.22, false]);
         }
       } else if (kind === "spruce") {
         parts = [
@@ -1745,14 +1785,15 @@
         place(sg, qs.x, qs.y, qs.a);
       }
       for (var w = 12; w < L - 8; w += 32) {
-        var q = at(edge, w), lamp = new T.Group();
-        lamp.add(mesh(cyl(0.06, 0.08, 6, 6), mat(0x55595e), 0, 3, 0));
-        lamp.add(mesh(box(1.4, 0.08, 0.08), mat(0x55595e), -0.7, 5.95, 0));
-        lamp.add(mesh(box(0.5, 0.12, 0.25), mat(0x3a3f45), -1.35, 5.88, 0));
-        lamp.add(mesh(box(0.42, 0.03, 0.18), mat(0xfff3c4, true), -1.35, 5.81, 0));
+        var q = at(edge, w), lamp = new T.Group(), galv = mat(0x98a0a8);
+        lamp.add(mesh(cyl(0.055, 0.075, 5.75, 6), galv, 0, 2.875, 0));
+        var arm1 = mesh(box(0.65, 0.065, 0.065), galv, -0.28, 5.88, 0); arm1.rotation.z = -0.35; lamp.add(arm1);
+        var arm2 = mesh(box(0.82, 0.06, 0.06), galv, -0.95, 6.02, 0); arm2.rotation.z = -0.06; lamp.add(arm2);
+        lamp.add(mesh(box(0.52, 0.09, 0.24), mat(0x40464e), -1.36, 5.98, 0));
+        lamp.add(mesh(box(0.42, 0.025, 0.18), mat(0xfff3c4, true), -1.36, 5.925, 0));
         if (night) {
           var halo = new T.Mesh(new T.PlaneGeometry(3.2, 3.2), glowMat(0xffd28a, 0.45));
-          halo.rotation.x = Math.PI / 2; halo.position.set(-1.35, 5.76, 0); lamp.add(halo);
+          halo.rotation.x = Math.PI / 2; halo.position.set(-1.36, 5.87, 0); lamp.add(halo);
         }
         place(lamp, q.x, q.y, q.a);
       }

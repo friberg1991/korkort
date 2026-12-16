@@ -629,9 +629,13 @@
             if (el > maxL) { maxL = el; bestE = { mx: (ea.x + eb.x) * 0.5, my: (ea.y + eb.y) * 0.5, ang: Math.atan2(edy, edx), ox: edy / (el || 1) * h._sgn, oy: -edx / (el || 1) * h._sgn }; }
           }
           if (bestE && !watAreas.some(function (w) { return inPoly(w.pts, bestE.mx + bestE.ox * 3, bestE.my + bestE.oy * 3); })) {
+            var dy0 = bestE.ox * -Math.sin(bestE.ang) + bestE.oy * Math.cos(bestE.ang) > 0 ? 0 : -4.5;
+            var dvCols = G_SNOW ? ["#cfd5db", "#c8ced4", "#bcc2c8"] : ["#9c8d82", "#a0a29e", "#7e8082"];
             ctx.save(); ctx.translate(bestE.mx, bestE.my); ctx.rotate(bestE.ang);
-            ctx.fillStyle = G_SNOW ? "#cfd5db" : "#9c9991";
-            ctx.fillRect(-1.6, bestE.ox * -Math.sin(bestE.ang) + bestE.oy * Math.cos(bestE.ang) > 0 ? 0 : -4.5, 3.2, 4.5);
+            ctx.fillStyle = dvCols[h.id % 3];
+            ctx.fillRect(-1.7, dy0, 3.4, 4.5);
+            ctx.strokeStyle = G_SNOW ? "#b6bcc2" : "#6c6962"; ctx.lineWidth = 0.14;
+            ctx.strokeRect(-1.7, dy0, 3.4, 4.5);
             ctx.restore();
           }
         }
