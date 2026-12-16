@@ -927,6 +927,14 @@
       if (wk > 0) ribbon(walk, P, w + wk, -0.19);
       ribbon(asph, P, w, -0.14);
     });
+    (A.turns || []).forEach(function (tn) {
+      if (Math.abs(tn.x - p.x) > r || Math.abs(tn.y - p.y) > r) return;
+      for (var ti = 0; ti < 10; ti++) {
+        var a0 = ti * Math.PI / 5, a1 = (ti + 1) * Math.PI / 5;
+        walk.push(tn.x, -0.19, tn.y, tn.x + Math.cos(a0) * 8.4, -0.19, tn.y + Math.sin(a0) * 8.4, tn.x + Math.cos(a1) * 8.4, -0.19, tn.y + Math.sin(a1) * 8.4);
+        asph.push(tn.x, -0.14, tn.y, tn.x + Math.cos(a0) * 7.8, -0.14, tn.y + Math.sin(a0) * 7.8, tn.x + Math.cos(a1) * 7.8, -0.14, tn.y + Math.sin(a1) * 7.8);
+      }
+    });
     // Distant parking lots, industrial areas and rivers/water (past the 95 m painted ground square), so parked cars never sit on grass.
     (A.lands || []).forEach(function (l) {
       if ((l.k !== "parking" && l.k !== "water" && l.k !== "ind") || l.pts.length < 3) return;
@@ -956,7 +964,7 @@
       wg.setAttribute("position", new T.Float32BufferAttribute(watPos, 3)); wg.setAttribute("normal", new T.Float32BufferAttribute(wn, 3));
       mapRoads.push(new T.Mesh(wg, new T.MeshPhongMaterial({ color: 0x1d3c4a, specular: 0x5c8296, shininess: 45, side: T.DoubleSide })));
     }
-    if (cyc.length) mapRoads.push(flatMesh(cyc, "#5a5e64"));
+    if (cyc.length) mapRoads.push(flatMesh(cyc, snowy ? "#7a8088" : "#6c6160"));
     if (foot.length) mapRoads.push(flatMesh(foot, "#b8b3a6"));
     if (rbal.length) mapRoads.push(flatMesh(rbal, "#8a8074"));
     if (rail.length) mapRoads.push(flatMesh(rail, "#3c3f44"));
@@ -1077,7 +1085,8 @@
       } else {
         floors = 2 + (h.id % 3); H = plinth + floors * 3.1;
       }
-      var defStyle = isChurch ? 3 : isInd ? indStyles[h.id % indStyles.length] : (h.id % 8);
+      var defStyle = isChurch ? 3 : isInd ? indStyles[h.id % indStyles.length] :
+        (!isShed && floors === 1 && big >= 65 && big < 220) ? [3, 3, 0, 2, 3, 5, 1, 7][h.id % 8] : (h.id % 8);
       var styleIdx = osmStyleIdx(h.col, defStyle);
       var colIdx = styleIdx % 4, rowIdx = Math.floor(styleIdx / 4), pad = 0.006;
       var uCell0 = colIdx * 0.25 + pad, uCell1 = (colIdx + 1) * 0.25 - pad;
@@ -1192,6 +1201,20 @@
           pushPart(pos, nrm, col, busParts.box, chX, topG - 0.5, chZ, 1, 0, 0, 0.72, 0, 0.60, 1.45, 0.60, chimCol);
           pushPart(pos, nrm, col, busParts.box, chX, topG + 0.96, chZ, 1, 0, 0, 0.06, 0, 0.70, 0.10, 0.70, chimCap);
         }
+        // Rooftop solar panels on ~15% of pitched roofs.
+        if (!isShed && !isChurch && big >= 70 && (h.id % 7 === 0)) {
+          var solC = new T.Color(0x1b2c46), solRim = new T.Color(0xb4bcc4);
+          var spOn = function (u, v, off) {
+            var bx = r0x + rxD * u, bz = r0z + rzD * u;
+            return [bx + (e0x - rr0x) * v, topG + (eH - topG) * v + off, bz + (e0z - rr0z) * v];
+          };
+          var q0 = spOn(0.24, 0.68, 0.07), q1 = spOn(0.76, 0.68, 0.07), q2 = spOn(0.76, 0.22, 0.07), q3 = spOn(0.24, 0.22, 0.07);
+          addTri(q0[0], q0[1], q0[2], q1[0], q1[1], q1[2], q2[0], q2[1], q2[2], solC, true);
+          addTri(q0[0], q0[1], q0[2], q2[0], q2[1], q2[2], q3[0], q3[1], q3[2], solC, true);
+          var r0s = spOn(0.22, 0.70, 0.05), r1s = spOn(0.78, 0.70, 0.05), r2s = spOn(0.78, 0.20, 0.05), r3s = spOn(0.22, 0.20, 0.05);
+          addTri(r0s[0], r0s[1], r0s[2], r1s[0], r1s[1], r1s[2], r2s[0], r2s[1], r2s[2], solRim, true);
+          addTri(r0s[0], r0s[1], r0s[2], r2s[0], r2s[1], r2s[2], r3s[0], r3s[1], r3s[2], solRim, true);
+        }
       } else if (((big < 360 && !isInd) || isChurch) && !flatGarage) {
         // Hip roof rising to centre; churches also get a tall Swedish tower with copper spire.
         var cx = 0, cz = 0;
@@ -1264,6 +1287,14 @@
                 for (var fp2 = -bestE.len * 0.43; fp2 <= bestE.len * 0.44; fp2 += 2.1) {
                   pushPart(pos, nrm, col, busParts.box, fx0, 0, fz0, fca, fsa, fp2, 0.72, 0, 0.12, 1.44, 0.12, plankC);
                 }
+              } else if (h.id % 3 === 1) {
+                // Green Gunnebostängsel wire-mesh fence with slender posts.
+                var gunC = new T.Color(0x284d2c), gunTop = new T.Color(0x325e36);
+                pushPart(pos, nrm, col, busParts.box, fx0, 0, fz0, fca, fsa, 0, 0.92, 0, bestE.len * 0.90, 0.05, 0.05, gunTop);
+                pushPart(pos, nrm, col, busParts.box, fx0, 0, fz0, fca, fsa, 0, 0.46, 0, bestE.len * 0.90, 0.04, 0.04, gunC);
+                for (var fp3 = -bestE.len * 0.44; fp3 <= bestE.len * 0.45; fp3 += 1.6) {
+                  pushPart(pos, nrm, col, busParts.box, fx0, 0, fz0, fca, fsa, fp3, 0.48, 0, 0.06, 0.96, 0.06, gunC);
+                }
               } else {
                 var fenceC = new T.Color([0xf0ede6, 0x96382e, 0x8a6d4f][h.id % 3]);
                 pushPart(pos, nrm, col, busParts.box, fx0, 0, fz0, fca, fsa, 0, 0.80, 0, bestE.len * 0.90, 0.14, 0.08, fenceC);
@@ -1290,11 +1321,15 @@
                 pushPart(pos, nrm, col, treeParts.crown, fx0, yBase, fz0, fca, fsa, hoff, sh2 * 0.86, ((hs2 % 2) - 0.5) * 0.08, sw2 * 0.52, 0.32, 0.46, hcTop);
               }
             }
-            // Mailbox (postlåda), pyramidal thuja evergreens, or green kabelskåp along the border ends.
+            // Mailbox (postlåda), wheelie bin (soptunna), pyramidal thuja evergreens, or green kabelskåp along border ends.
             if (h.id % 2 === 0 && !api.onStreet(A, e2x, e2z, 1.4)) {
               var mbC = new T.Color(h.id % 4 === 0 ? 0x22262c : 0x2c4a38), mpC = new T.Color(0x525860);
               pushPart(pos, nrm, col, busParts.box, e2x, 0, e2z, fca, fsa, 0.25, 0.52, 0, 0.07, 1.04, 0.07, mpC);
               pushPart(pos, nrm, col, busParts.box, e2x, 0, e2z, fca, fsa, 0.25, 1.08, 0, 0.22, 0.30, 0.16, mbC);
+              if (h.id % 3 === 0) {
+                pushPart(pos, nrm, col, busParts.box, e2x, 0, e2z, fca, fsa, -0.45, 0.42, 0, 0.44, 0.84, 0.52, new T.Color(0x2a3330));
+                pushPart(pos, nrm, col, busParts.box, e2x, 0, e2z, fca, fsa, -0.45, 0.86, 0, 0.48, 0.07, 0.56, new T.Color(0x1d2321));
+              }
             }
             if (h.id % 4 === 0 && !api.onStreet(A, e1x, e1z, 1.6)) {
               var th1 = new T.Color(0x244d24), th2 = new T.Color(0x2f5e2c);
@@ -1394,6 +1429,15 @@
           col.push(Math.min(1, Math.max(0, part[4].r * sh)), Math.min(1, Math.max(0, part[4].g * sh)), Math.min(1, Math.max(0, part[4].b * sh)));
         }
       });
+      // Mossy Swedish granite boulders tucked beside woodland pines/spruces (clear of roads).
+      if ((kind === "spruce" || kind === "pine") && (t.id % 5 === 0)) {
+        var rkx = t.x + tc * 1.4, rkz = t.y + ts * 1.4;
+        if (!api.onStreet || !api.onStreet(A, rkx, rkz, 1.5)) {
+          var rkC = new T.Color(0x757872), rkM = new T.Color(0x546845);
+          pushPart(pos, nrm, col, treeParts.crown, rkx, 0, rkz, tc, ts, 0, 0.22, 0, 1.05, 0.44, 0.85, rkC);
+          pushPart(pos, nrm, col, treeParts.crown, rkx, 0, rkz, tc, ts, 0.15, 0.36, -0.1, 0.65, 0.24, 0.55, rkM);
+        }
+      }
     });
     // Parked cars inside real parking lots: varied Swedish silhouettes (sedan/kombi/SUV), 4 round wheels & lights.
     if (api.parkedNear) {
@@ -1718,6 +1762,16 @@
         var ta = ti / nt * Math.PI * 2 + 0.4, tr = isl * 0.56;
         shrub(pc.C.x + Math.cos(ta) * tr, pc.C.y + Math.sin(ta) * tr, 1.0 + (ti % 3) * 0.22);
       }
+      // Blue-and-white striped Swedish D2 bollards on roundabout splitter islands.
+      var bArms = [270].concat((pc.armList || []).filter(function (x) { return x !== 270; }));
+      bArms.forEach(function (al) {
+        var r = api.rot({ x: 0, y: pc.g.outer + 2.0 }, 270 - al), q = api.toG(pc.C, r.x, r.y);
+        var bol = new T.Group();
+        for (var bi = 0; bi < 4; bi++) bol.add(mesh(cyl(0.055, 0.055, 0.22, 8), mat(bi % 2 ? 0xf2f4f6 : 0x1b56b0), 0, 0.11 + bi * 0.22, 0));
+        var disk = mesh(cyl(0.24, 0.24, 0.05, 16), mat(0x1b56b0), 0, 1.12, 0); disk.rotation.x = Math.PI / 2; bol.add(disk);
+        var arrB = mesh(box(0.22, 0.05, 0.06), mat(0xf2f4f6), 0, 1.12, 0.03); arrB.rotation.z = -Math.PI / 4; bol.add(arrB);
+        place(bol, q.x, q.y, pc.C.a + (270 - al) * Math.PI / 180);
+      });
     }
     if (pc.kind === "road" || pc.kind === "mv") roadside(api, pc);
     if (pc.light) buildLights(api, pc);
@@ -1728,17 +1782,20 @@
   // the guard rail between the motorway's carriageways, a shelter at a bus stop.
   function roadside(api, pc) {
     var L = pc.len, st = pc.st, at = function (u, w) { return pc.at(u, w); };
-    // Bridges: a concrete edge and a railing along both sides, in 3 m lengths that follow the bends.
+    // Bridges: concrete deck edge, bright galvanized steel W-beam guardrail + pedestrian handrail & balusters.
     (st.bridges || []).forEach(function (b) {
       var walk = pc.env === "stad" && !st.noWalk, pr = pc.parking ? 2.5 : 0, er = st.eR != null ? st.eR : 1.75, el = st.eL != null ? st.eL : -5.25;
       var edges = walk ? [el - 2.6 - 0.35, er + pr + 2.6 + 0.35] : [el - 0.75, er + pr + 0.75];
+      var galvM = mat(0xb2bac2), galvDk = mat(0x8e969e);
       edges.forEach(function (u) {
         for (var w = b[0]; w < b[1] - 0.5; w += 3) {
           var seg = Math.min(3, b[1] - w), q = at(u, w + seg / 2), r = new T.Group();
-          r.add(mesh(box(0.4, 0.35, seg + 0.05), mat(0xa19f97), 0, 0.17, 0));
-          r.add(mesh(box(0.08, 0.08, seg + 0.05), mat(0x5a6068), 0, 1.05, 0));
-          r.add(mesh(box(0.06, 0.06, seg + 0.05), mat(0x5a6068), 0, 0.65, 0));
-          r.add(mesh(box(0.1, 0.75, 0.1), mat(0x4a5058), 0, 0.7, 0));
+          r.add(mesh(box(0.36, 0.28, seg + 0.05), mat(0xa8a69e), 0, 0.14, 0));
+          r.add(mesh(box(0.08, 0.06, seg + 0.05), galvM, 0, 1.08, 0));
+          r.add(mesh(box(0.11, 0.20, seg + 0.05), galvM, u > 0 ? -0.04 : 0.04, 0.66, 0));
+          for (var bp = -seg * 0.375; bp <= seg * 0.4; bp += 0.75) {
+            r.add(mesh(box(0.045, 0.80, 0.045), galvDk, 0, 0.68, bp));
+          }
           place(r, q.x, q.y, q.a);
         }
       });

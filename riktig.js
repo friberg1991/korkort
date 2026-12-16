@@ -314,7 +314,7 @@
   function makeArea(json, lat0, lon0) {
     var K = 111320, kx = K * Math.cos(lat0 * DEG);
     function P(lat, lon) { return { x: (lon - lon0) * kx, y: -(lat - lat0) * K }; }
-    var nodes = {}, ways = [], houses = [], lands = [], treeGrid = {}, paths = [], rails = [], busStops = [], treeId = 0, busId = 0;
+    var nodes = {}, ways = [], houses = [], lands = [], treeGrid = {}, paths = [], rails = [], busStops = [], turns = [], treeId = 0, busId = 0;
     function pushTree(x, y) {
       var tk = Math.floor(x / 60) + "," + Math.floor(y / 60);
       (treeGrid[tk] = treeGrid[tk] || []).push({ x: x, y: y, id: (treeId += 2) });
@@ -331,6 +331,7 @@
       if (e.type === "node") {
         var p = P(e.lat, e.lon); p.id = e.id; p.tags = e.tags || null; nodes[e.id] = p;
         if (e.tags && e.tags.natural === "tree" && !e.tags.highway) pushTree(p.x, p.y);
+        if (e.tags && e.tags.highway === "turning_circle") turns.push({ x: p.x, y: p.y });
         if (e.tags && (e.tags.highway === "bus_stop" || (e.tags.public_transport === "platform" && e.tags.bus === "yes"))) {
           busStops.push({ x: p.x, y: p.y, name: e.tags.name || "", shelter: e.tags.shelter === "yes" || e.tags.bench === "yes", id: ++busId });
         }
@@ -428,7 +429,7 @@
     });
     var grid = {};
     houses.forEach(function (h) { var k = Math.floor(h.cx / 60) + "," + Math.floor(h.cy / 60); (grid[k] = grid[k] || []).push(h); });
-    var area = { ok: edges.some(function (e) { return e.rank >= 1 && e.len > 50; }), verts: verts, edges: edges, lines: lines, grid: grid, houses: houses.length, lands: lands, treeGrid: treeGrid, paths: paths, rails: rails, busStops: busStops, busGrid: {} };
+    var area = { ok: edges.some(function (e) { return e.rank >= 1 && e.len > 50; }), verts: verts, edges: edges, lines: lines, grid: grid, houses: houses.length, lands: lands, treeGrid: treeGrid, paths: paths, rails: rails, busStops: busStops, busGrid: {}, turns: turns };
     if (busStops.length) orientBusStops(area);
     return area;
   }
@@ -823,13 +824,13 @@
       leg = joinLegs(leg, legFrom(ch0.a.h));
     }
     var G_END = leg.kind === "round" ? rbGeom(leg.end, run.rbArm, leg.line.len - cutS - 6) : null;
-    var cutE = leg.kind === "junction" ? run.jh : G_END ? G_END.arm : run.rbArm;   // a dead end gets a turning circle
+    var deadArm = leg.kind === "dead" ? Math.max(10, Math.min(14, Math.floor(leg.line.len - cutS - 6))) : 0;
+    var cutE = leg.kind === "junction" ? run.jh : G_END ? G_END.arm : deadArm;   // a dead end gets a compact turning circle
     var Lr = leg.line.len - cutS - cutE, len, n, rel = [0], i, start = null, exact = null;
-    // The socket the road ends in, as in Euro Truck Simulator: a junction or roundabout sits on its real
-    // place and points the real way in, and the road is bent to meet it exactly, so nothing drifts from
-    // one junction to the next. (A dead end has no real place to meet: the road ends on the real lane.)
+    // The socket the road ends in, as in Euro Truck Simulator: a junction, roundabout or cul-de-sac turning circle
+    // sits on its real place and points the real way in, and the road is bent to meet it exactly.
     var E = null;
-    if (leg.kind === "junction" || leg.kind === "round") {
+    if (leg.kind === "junction" || leg.kind === "round" || leg.kind === "dead") {
       var hin = inHeading(leg.hs[leg.hs.length - 1]), V = leg.end;
       E = { x: V.x + 1.75 * Math.cos(hin) - cutE * Math.sin(hin), y: V.y + 1.75 * Math.sin(hin) + cutE * Math.cos(hin), a: hin };
     }
@@ -1046,8 +1047,10 @@
       }
     }
     if (!jst && leg.kind === "dead") {
-      // The end of a street, or of the map: round a turning circle and back the way we came.
-      jst = { type: "round", turn: true, want: 4, good: "Snyggt vänt.", npcs: [], real: { by: {}, back: H(last.e, !last.f), key: leg.end.key } };
+      // The end of a street, or of the map: round a compact turning circle right at the real cul-de-sac end.
+      jst = { type: "round", turn: true, want: 4, good: "Snyggt vänt.", npcs: [],
+        rb: { path: 6.5, arm: cutE, exits: [0, 90, 180], back: true },
+        real: { by: {}, back: H(last.e, !last.f), key: leg.end.key } };
       road.say.push([Math.max(1, len - 80), (leg.end.edges.length <= 1 ? "Gatan tar slut där framme." : "Här tar kartan slut.") +
         " Vi kör runt vändplanen och tillbaka."]);
     }
@@ -1113,10 +1116,16 @@
       f = dF <= dB ? true : false;
     }
     var h = H(best.e, f), leg = legFrom(h), off = f ? best.t : best.e.len - best.t;
-    var cutE = leg.kind === "junction" ? run.jh : leg.kind === "round" ? rbGeom(leg.end, run.rbArm).arm : run.rbArm;
-    off = Math.max(0, Math.min(off, leg.line.len - cutE - (opts.resync ? 14 : 80)));
-    legSteps(run, leg, "start", off, null).forEach(function (s) { out.push(s); });
+    var cutE = leg.kind === "junction" ? run.jh : leg.kind === "round" ? rbGeom(leg.end, run.rbArm).arm : 14;
+    off = Math.max(0, Math.min(off, leg.line.len - cutE - (opts.resync ? 14 : 40)));
+    var v0 = from(h), startCut = !opts.resync ? (v0.rb ? rbGeom(v0, run.rbArm).arm : v0.edges.length >= 3 ? run.jh : 0) : off;
+    if (opts.resync || startCut > off || leg.line.len - startCut - cutE < 14) startCut = off;
+    legSteps(run, leg, "start", startCut, null).forEach(function (s) { out.push(s); });
     out.start = out[0].start;   // the game's world is the map's: the course starts on the real road
+    if (!opts.resync && out.length && out[0].type === "road" && off > startCut + 4) {
+      out.startS = Math.max(4, Math.min(Math.max(4, out[0].len - 20), Math.round(off - startCut)));
+      if (out[0].say) out[0].say = out[0].say.filter(function (sy) { return sy[0] === 0 || sy[0] >= out.startS - 4; });
+    }
     out.onExit = function (pc, course) {
       var r = pc.st.real;
       if (!r) return;

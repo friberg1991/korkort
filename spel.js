@@ -586,7 +586,7 @@
           ctx.beginPath(); p.pts.forEach(function (q, i) { if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); });
           if (p.k === "cycleway") {
             ctx.strokeStyle = G_SNOW ? "#c8cdd3" : "#8a8d86"; ctx.lineWidth = 2.8; ctx.stroke();
-            ctx.strokeStyle = G_SNOW ? "#7a8088" : "#5a5e64"; ctx.lineWidth = 2.2; ctx.stroke();
+            ctx.strokeStyle = G_SNOW ? "#7a8088" : "#6c6160"; ctx.lineWidth = 2.2; ctx.stroke();
           } else {
             ctx.strokeStyle = G_SNOW ? "#d5dbe0" : "#b8b3a6"; ctx.lineWidth = 1.7; ctx.stroke();
           }
@@ -656,6 +656,12 @@
         (e.dpts || e.pts).forEach(function (q, i) { if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); });
         ctx.stroke();
       });
+      if (A.turns && A.turns.length) {
+        A.turns.forEach(function (tn) {
+          if (tn.x < x - r - 10 || tn.x > x + r + 10 || tn.y < y - r - 10 || tn.y > y + r + 10) return;
+          disc(pass[1] ? (G_SNOW ? "#c8cdd3" : "#96948c") : COL.asph, tn.x, tn.y, pass[1] ? 8.4 : 7.8);
+        });
+      }
     });
     ctx.lineCap = "butt"; ctx.lineJoin = "miter";
     if (part && part !== "things") return;
@@ -1004,6 +1010,7 @@
     G.p.steer = 0;
     G.course = new Course(L.make ? L.make() : L.steps, G);
     G.course.build();
+    if (G.course.steps && G.course.steps.startS > G.p.s) G.p.s = G.course.steps.startS;
     G.prevS = G.p.s;
     factEl.classList.remove("show");
     var pose = G.course.poseAt(G.p.s);
@@ -2912,7 +2919,7 @@
     } else if (pc.env === "stad") {
       var pr = pc.parking ? 2.5 : 0, er = eR(pc), el = eL(pc);
       if (!st.noWalk) { rect(COL.walk, er + pr, er + pr + 2.6, 0, L); rect(COL.walk, el - 2.6, el, 0, L); }
-      else { rect(COL.walk, er, er + 0.6, 0, L); rect(COL.walk, el - 0.6, el, 0, L); }
+      else { var gv = G_SNOW ? "#c8cdd3" : "#96948c"; rect(gv, er, er + 0.42, 0, L); rect(gv, el - 0.42, el, 0, L); }
       pc.decor.forEach(function (d) {
         if (d.t !== "house" || d.gone) return;
         if (painting3d) {
@@ -3106,9 +3113,18 @@
       dashes(1.9, st.park.noStop[0], st.park.noStop[1], 1, 1, 0.12, 0, COL.yellow);
     }
     (st.bumps || []).forEach(function (bw) {
-      ctx.fillStyle = "#62666c"; ctx.fillRect(el, -bw - 2, er - el, 4);
-      ctx.fillStyle = COL.paint;
-      for (var u = el + 0.35; u < er - 0.25; u += 1.6) { ctx.beginPath(); ctx.moveTo(u, -bw + 1.6); ctx.lineTo(u + 0.8, -bw + 1.6); ctx.lineTo(u + 0.4, -bw - 1.6); ctx.closePath(); ctx.fill(); }
+      if (st.noWalk) {
+        // Residential raised brick/paver threshold (like Anells väg).
+        ctx.fillStyle = "#8b6258"; ctx.fillRect(el, -bw - 1.5, er - el, 3.0);
+        ctx.fillStyle = "rgba(0,0,0,0.16)"; ctx.fillRect(el, -bw - 1.5, er - el, 0.16); ctx.fillRect(el, -bw + 1.34, er - el, 0.16);
+      } else {
+        ctx.fillStyle = "#62666c"; ctx.fillRect(el, -bw - 2.1, er - el, 4.2);
+        ctx.fillStyle = COL.paint;
+        for (var u = el + 0.25; u < er - 0.45; u += 1.0) {
+          ctx.fillRect(u, -bw + 1.25, 0.45, 0.55); ctx.fillRect(u + 0.45, -bw + 0.7, 0.45, 0.55);
+          ctx.fillRect(u, -bw - 1.8, 0.45, 0.55); ctx.fillRect(u + 0.45, -bw - 1.25, 0.45, 0.55);
+        }
+      }
     });
     if (st.rail) {
       var rw = st.rail.s;
@@ -3245,10 +3261,16 @@
   function drawRound(pc, pass) {
     var ARM = armLen(pc), g = pc.g;
     if (pc.st.real && pc.st.turn) {
-      if (pass === 1) {
+      var prevT = pc.course.pieces[pc.index - 1];
+      var erT = prevT && prevT.kind === "road" ? eR(prevT) : HW, elT = prevT && prevT.kind === "road" ? eL(prevT) : -HW;
+      if (pass === 0) {
+        ctx.save(); ctx.translate(pc.C.x, pc.C.y); ctx.rotate(pc.C.a);
+        disc(G_SNOW ? "#c8cdd3" : "#96948c", 0, 0, g.path + 2.75);
+        ctx.restore();
+      } else if (pass === 1) {
         ctx.save(); ctx.translate(pc.C.x, pc.C.y); ctx.rotate(pc.C.a);
         disc(COL.asph, 0, 0, g.path + 2.2);
-        rect(COL.asph, -HW, HW, -g.arm, 0);
+        rect(COL.asph, elT + 1.75, erT + 1.75, -g.arm, 0);
         ctx.restore();
       }
       return;
