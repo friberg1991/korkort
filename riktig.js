@@ -274,6 +274,89 @@
     }
     return dist;
   }
+  // Polyline points along the shortest GPS path from (x, y) to destName for drawing on the minimap.
+  function routePath(area, x, y, dist, destName, heading) {
+    if (!area || !dist) return [];
+    var best = null, bd = 1e9;
+    area.edges.forEach(function (e) {
+      if (e.len < 5) return;
+      for (var i = 1; i < e.pts.length; i++) {
+        var a = e.pts[i - 1], b = e.pts[i], dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy || 1e-6;
+        var f = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / l2));
+        var d = Math.hypot(a.x + dx * f - x, a.y + dy * f - y);
+        if (d > 45) continue;
+        var segA = headingOf(dx, dy);
+        [true, false].forEach(function (dirF) {
+          var h = H(e, dirF);
+          if (!okDir(h) || dist[hk(h)] === undefined) return;
+          var pen = heading != null ? Math.abs(angDiff(dirF ? segA : segA + Math.PI, heading)) * 4 : 0;
+          if (d + pen < bd) { bd = d + pen; best = h; }
+        });
+      }
+    });
+    if (!best) return [];
+    var out = [], seen = {}, h = best;
+    for (var step = 0; step < 120 && h; step++) {
+      var k = hk(h);
+      if (seen[k]) break;
+      seen[k] = true;
+      var L = hline(h);
+      for (var pi = 0; pi < L.pts.length; pi++) {
+        var pt = L.pts[pi];
+        if (!out.length || Math.hypot(pt.x - out[out.length - 1].x, pt.y - out[out.length - 1].y) > 0.5) out.push({ x: pt.x, y: pt.y });
+      }
+      if (nameOf(h.e.tags) === destName) break;
+      var v = to(h), nxt = null, nd = 1e9;
+      v.edges.forEach(function (e2) {
+        if (e2 === h.e || e2.a === e2.b) return;
+        var h2 = H(e2, e2.a === v);
+        if (!okDir(h2)) return;
+        var d2 = dist[hk(h2)];
+        if (d2 === undefined) return;
+        var cost = d2 + (e2.service ? 400 : 0);
+        if (cost < nd) { nd = cost; nxt = h2; }
+      });
+      h = nxt;
+    }
+    return out;
+  }
+  // Pick 3 reachable, well-spaced street goals for a real-map driving exam.
+  function examGoals(area, at) {
+    if (!area) return [];
+    var ax = at ? at.x : 0, ay = at ? at.y : 0;
+    RR = area.rRoads || R_ROADS; RD = area.rDrive || R_DRIVE;
+    var live = liveRoads(area), startH = null, bd = 1e9;
+    area.edges.forEach(function (e) {
+      if (e.len < 20) return;
+      for (var i = 1; i < e.pts.length; i++) {
+        var a = e.pts[i - 1], b = e.pts[i], dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy || 1e-6;
+        var f = Math.max(0, Math.min(1, ((ax - a.x) * dx + (ay - a.y) * dy) / l2)), d = Math.hypot(a.x + dx * f - ax, a.y + dy * f - ay);
+        [true, false].forEach(function (dirF) {
+          var h = H(e, dirF);
+          if (live[hk(h)] && d < bd) { bd = d; startH = h; }
+        });
+      }
+    });
+    var byName = {};
+    area.edges.forEach(function (e) {
+      var n = nameOf(e.tags);
+      if (!n || e.service || e.rank < 1 || e.len < 30 || /^Cpl\s/i.test(n)) return;
+      if (!(live[e.i * 2] || live[e.i * 2 + 1])) return;
+      var mid = e.pts[Math.floor(e.pts.length / 2)], dist = Math.hypot(mid.x - ax, mid.y - ay);
+      if (!byName[n] || dist < byName[n].d) byName[n] = { name: n, x: mid.x, y: mid.y, d: dist, rank: e.rank };
+    });
+    var cands = Object.keys(byName).map(function (k) { return byName[k]; }).filter(function (c) { return c.d >= 350 && c.d <= 1450; });
+    if (cands.length < 6) cands = Object.keys(byName).map(function (k) { return byName[k]; }).filter(function (c) { return c.d >= 180; });
+    for (var i = cands.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), t = cands[i]; cands[i] = cands[j]; cands[j] = t; }
+    var picked = [];
+    for (var ci = 0; ci < cands.length && picked.length < 3; ci++) {
+      var c = cands[ci];
+      if (picked.some(function (p) { return Math.hypot(p.x - c.x, p.y - c.y) < 280; })) continue;
+      if (startH && routeTo(area, c.name)[hk(startH)] === undefined) continue;
+      picked.push(c);
+    }
+    return picked.map(function (p) { return p.name; });
+  }
   // The instructor's pick, or with a GPS goal the way that gets there soonest.
   function chooseFor(run, arms, fn) {
     if (!run.dist) return choose(arms, fn);
@@ -1015,7 +1098,8 @@
           var okL = road.turns[0].indexOf(ch.s) >= 0, okR = road.turns[1].indexOf(ch.s) >= 0;
           if (okL !== okR) laneHint = " Lägg dig i " + (okL ? "vänstra" : "högra") + " körfältet, pilarna visar vägen.";
         }
-        if (!(onlyService && ch.s === 0)) road.say.push([Math.max(1, len - 90), "I nästa korsning ska vi " + how + on + "." + laneHint + " " + HINTS[utfart ? "utfart" : ctrl]]);
+        if (road.say.length === 0 && !run.exam) { /* noop */ }
+        if (!(onlyService && ch.s === 0)) road.say.push([Math.max(1, len - 90), "I nästa korsning ska vi " + how + on + "." + (run.exam ? "" : laneHint + " " + HINTS[utfart ? "utfart" : ctrl])]);
         if (run.dest) road.gps = { to: run.dest, left: ch.d != null ? len + ch.d : null, turn: ch.s, into: into || "" };
       }
     } else if (leg.kind === "round") {
@@ -1042,7 +1126,7 @@
         var out2 = nameOf(ch2.a.h.e.tags), nEx = exits.length + (back ? 1 : 0);
         road.say.push([Math.max(1, len - 95), "I cirkulationsplatsen tar vi avfart nummer " + k2 + (out2 && out2 !== road.street ? " mot " + out2 : "") + "." +
           (nEx !== 4 ? " Den har " + nEx + " avfarter." : "") +
-          (k2 === 1 ? " Blinka höger redan när du kör in." : " Blinka höger när du har passerat avfarten före.")]);
+          (run.exam ? "" : k2 === 1 ? " Blinka höger redan när du kör in." : " Blinka höger när du har passerat avfarten före.")]);
         if (run.dest) road.gps = { to: run.dest, left: ch2.d != null ? len + ch2.d : null, exit: k2, into: out2 || "" };
       }
     }
@@ -1091,7 +1175,7 @@
   // The steps for a drive in the area: the first road, then one road and junction more each time the
   // car leaves a junction (steps.onExit, called by the course when a junction or roundabout is decided).
   function steps(area, opts) {
-    var run = { area: area, jh: opts.jh, rbArm: opts.rbArm, env: null, limit: null, onHuvud: false, used: {}, prevUsed: {}, name: area.name || "", first: !opts.resync };
+    var run = { area: area, jh: opts.jh, rbArm: opts.rbArm, env: null, limit: null, onHuvud: false, used: {}, prevUsed: {}, name: area.name || "", first: !opts.resync, exam: !!opts.exam };
     RR = area.rRoads || R_ROADS; RD = area.rDrive || R_DRIVE;
     if (opts.dest) { run.dest = opts.dest; run.dist = routeTo(area, opts.dest); }
     area.edges.forEach(function (e) { e.seen = 0; });
@@ -1158,5 +1242,5 @@
     return best ? { name: nameOf(best.tags), d: bd } : null;
   }
 
-  window.RIKTIG = { heights: heights, hAt: hAt, width: widthOf, search: search, load: load, loadFile: loadFile, streets: streets, steps: steps, nearStreet: nearStreet };
+  window.RIKTIG = { heights: heights, hAt: hAt, width: widthOf, search: search, load: load, loadFile: loadFile, streets: streets, routeTo: routeTo, routePath: routePath, examGoals: examGoals, steps: steps, nearStreet: nearStreet };
 })();

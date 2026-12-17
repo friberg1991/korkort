@@ -94,6 +94,10 @@ a { color: var(--accent); }
 .lesson.home { border-color: rgba(12,210,157,0.5); background: linear-gradient(135deg, #12302a, #151b21); }
 .lesson.home .num { background: #0f3b31; }
 .gpslist .btn { text-align: left; }
+.gpsquick { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
+.gpsquick button { padding: 7px 11px; border-radius: 99px; border: 1px solid rgba(12,210,157,0.35); background: rgba(12,210,157,0.10); color: var(--text); font-size: 13.5px; font-weight: 600; }
+.gpsquick button:hover { border-color: var(--accent); background: rgba(12,210,157,0.20); }
+.eco-note { padding: 9px 12px; margin: 0 0 12px; border-radius: 12px; background: rgba(12,210,157,0.10); border: 1px solid rgba(12,210,157,0.32); color: #b7f5e1; font-size: 14px; }
 .seg { display: flex; gap: 6px; margin: 8px 0 4px; }
 .seg button { flex: 1; padding: 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--btn); font-weight: 650; }
 .seg button.on { background: var(--accent); color: #06231a; border-color: var(--accent); }
@@ -187,6 +191,7 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
 #faults { font-size: 13px; color: var(--dim); min-width: 40px; }
 #hudGear { padding: 2px 7px; border-radius: 7px; background: rgba(12,210,157,0.2); color: #0cd29d; font-size: 14px; font-weight: 800; }
 #hudGear.rev { background: rgba(255,192,64,0.24); color: var(--gold); }
+#hudCruise { padding: 2px 7px; border-radius: 7px; background: rgba(12,210,157,0.22); border: 1px solid rgba(12,210,157,0.55); color: #7ef7d4; font-size: 12px; font-weight: 800; letter-spacing: .02em; }
 #pause { position: absolute; right: 10px; bottom: calc(205px + env(safe-area-inset-bottom)); width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: rgba(13,18,23,0.8); font-size: 15px; font-weight: 800; }
 #view { position: absolute; right: 10px; bottom: calc(257px + env(safe-area-inset-bottom)); width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: rgba(13,18,23,0.8); font-size: 14px; font-weight: 800; }
 #camBtn { display: none; position: absolute; right: 10px; bottom: calc(309px + env(safe-area-inset-bottom)); width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: rgba(13,18,23,0.8); font-size: 18px; padding: 0; }
@@ -270,6 +275,10 @@ body.calm #flash.on, body.calm #flash.good { box-shadow: none; }
 #kl { left: 12px; bottom: 74px; width: 64px; height: 40px; font-size: 20px; }
 #kr { left: 84px; bottom: 74px; width: 64px; height: 40px; font-size: 20px; }
 #pad.auto #kl, #pad.auto #kr { display: none; }
+#pad.drag #bl, #pad.drag #br { display: none; }
+#steerBar { position: absolute; left: 12px; bottom: 0; width: 136px; height: 64px; border-radius: 20px; border: 2px solid rgba(255,255,255,0.22); background: rgba(13,18,23,0.62); display: flex; align-items: center; justify-content: center; touch-action: none; }
+#steerMid { width: 2px; height: 22px; background: rgba(255,255,255,0.25); border-radius: 2px; pointer-events: none; }
+#steerKnob { position: absolute; width: 42px; height: 48px; border-radius: 14px; background: rgba(12,210,157,0.45); border: 2px solid var(--accent); pointer-events: none; transition: transform .04s linear; }
 #gas { right: 12px; bottom: 0; width: 76px; height: 120px; font-size: 15px; }
 #brake { right: 98px; bottom: 0; width: 84px; height: 76px; font-size: 15px; }
 #pad .on { color: #ffa61e; border-color: #ffa61e; }
@@ -282,46 +291,62 @@ body.calm #flash.on, body.calm #flash.good { box-shadow: none; }
   <div class="wrap">
     <div class="hero"><div class="car">🚗</div><h1>Övningskörning</h1></div>
     <p>Du kör, läraren sitter bredvid och säger vad du ska göra. Följ trafikreglerna så blir det godkänt.</p>
-    <div class="badgebox"><div id="badges"></div><div id="badgeText"></div></div>
-    <div class="group">Eskilstuna</div>
-    <button id="eskil" class="lesson home" type="button"><span class="num">🏠</span><span class="txt"><span class="name">Kör i Eskilstuna</span><br><span class="what">Kör på Eskilstunas riktiga gator.</span></span></button>
-    <button id="skog" class="lesson home" type="button"><span class="num">🏡</span><span class="txt"><span class="name">Kör i Skogstorp</span><br><span class="what">Kör på gatorna hemma i Skogstorp.</span></span></button>
-    <button id="anell" class="lesson home" type="button"><span class="num">🏘️</span><span class="txt"><span class="name">Börja på Anells väg</span><br><span class="what">Starta direkt på Anells väg i Skogstorp.</span></span></button>
-    <button id="eskilGps" class="lesson home" type="button"><span class="num">🧭</span><span class="txt"><span class="name">GPS</span><br><span class="what">Välj en gata i Eskilstuna eller Skogstorp, så visar GPS:en och läraren vägen dit.</span></span></button>
-    <button id="spawnOpen" class="lesson home" type="button"><span class="num">📌</span><span class="txt"><span class="name">Välj startplats</span><br><span class="what">Flytta satellitkartan så nålen står där du vill börja köra.</span></span></button>
-    <p id="eskilMsg" role="status"></p>
-    <button id="daily" class="lesson daily" type="button"><span class="num">📅</span><span class="txt"><span class="name">Dagens körning</span><br><span class="what dsub"></span></span></button>
-    <button id="safetyBtn" class="lesson home" type="button"><span class="num">🔧</span><span class="txt"><span class="name">Säkerhetskontroll</span><br><span class="what">Valfri check inför uppkörningen: ljus, däck, broms, speglar och bälte.</span></span></button>
-    <div id="weak" class="weak" hidden></div>
-    <div id="lessons"></div>
-    <label class="row"><input type="checkbox" id="opt3d"> 3D: kör inifrån bilen (bäst med mobilen på tvären; på datorn: dra med musen eller håll Z eller X för att titta åt sidan, håll kvar för att titta över axeln)</label>
-    <label class="row"><input type="checkbox" id="optCalm"> Lugnt läge (inget blink eller skak vid fel, inga extra faktarutor)</label>
-    <label class="row">Styrning <select id="optSteer"><option value="manual">Jag styr själv</option><option value="auto">Bilen följer vägen</option><option value="tilt">Vrid mobilen som en ratt (liggande)</option></select></label>
-    <label class="row">Trafik <select id="optTraffic"><option value="0">Som vanligt</option><option value="1">Mer</option><option value="2">Mycket</option></select></label>
-    <label class="row">Fotgängare <select id="optWalkers"><option value="0">Som vanligt</option><option value="1">Fler</option><option value="2">Många</option></select></label>
-    <label class="row"><input type="checkbox" id="optFacts"> Visste du att… (små faktarutor medan du kör)</label>
-    <label class="row"><input type="checkbox" id="optVoice"> Läraren pratar (uppläsning)</label>
-    <div id="voiceBox" class="voice-box">
-      <div class="voice-row">
-        <label for="optVoiceSelect">Röst</label>
-        <select id="optVoiceSelect"></select>
-        <button id="optVoiceTest" type="button">▶ Provlyssna</button>
-      </div>
-      <div class="voice-row">
-        <label for="optVoiceRate">Hastighet</label>
-        <input id="optVoiceRate" type="range" min="0.8" max="1.15" step="0.05" value="0.98">
-        <span id="optVoiceRateOut" class="voice-rate">0,98×</span>
-      </div>
-      <p id="optVoiceTip" class="voice-tip"></p>
+    <div id="menuTabs" class="seg">
+      <button type="button" data-tab="here">🏠 Kör här</button>
+      <button type="button" data-tab="lessons">📚 Lektioner</button>
+      <button type="button" data-tab="settings">⚙️ Inställningar</button>
     </div>
-    <label class="row"><input type="checkbox" id="optSound"> Ljud (blinkers, sirener)</label>
-    <div class="keys" id="keysHelp">
-      Tangentbord: <b>↑</b>/<b>W</b> gasa, <b>↓</b>/<b>S</b>/<b>Mellanslag</b> bromsa, <b>←</b>/<b>→</b> eller <b>A</b>/<b>D</b> styr, <b>Q</b>/<b>E</b> blinkar, <b>Z</b>/<b>X</b> titta åt sidan (3D), <b>H</b> helljus, <b>R</b> backen, <b>C</b> backkamera (3D), <b>I</b> säg igen, <b>Backspace</b> backa 5 sek vid krock, <b>Esc</b> paus.<br>
-      Med "Bilen följer vägen" blinkar pilarna i stället, och bilen svänger dit du blinkar.<br>
-      Mobil: knapparna på skärmen. Stora pilar styr, små pilar blinkar.
+    <div id="tabHere">
+      <div class="group">Eskilstuna &amp; Skogstorp</div>
+      <button id="eskil" class="lesson home" type="button"><span class="num">🏠</span><span class="txt"><span class="name">Kör i Eskilstuna</span><br><span class="what">Kör på Eskilstunas riktiga gator.</span></span></button>
+      <button id="skog" class="lesson home" type="button"><span class="num">🏡</span><span class="txt"><span class="name">Kör i Skogstorp</span><br><span class="what">Kör på gatorna hemma i Skogstorp.</span></span></button>
+      <button id="anell" class="lesson home" type="button"><span class="num">🏘️</span><span class="txt"><span class="name">Börja på Anells väg</span><br><span class="what">Starta direkt på Anells väg i Skogstorp.</span></span></button>
+      <button id="eskilGps" class="lesson home" type="button"><span class="num">🧭</span><span class="txt"><span class="name">GPS</span><br><span class="what">Välj en gata i Eskilstuna eller Skogstorp, så visar GPS:en och läraren vägen dit.</span></span></button>
+      <button id="spawnOpen" class="lesson home" type="button"><span class="num">📌</span><span class="txt"><span class="name">Välj startplats</span><br><span class="what">Flytta satellitkartan så nålen står där du vill börja köra.</span></span></button>
+      <button id="examEskil" class="lesson home" type="button"><span class="num">🎓</span><span class="txt"><span class="name">Uppkörning i Eskilstuna</span><br><span class="what">Körprov med tyst inspektör till 3 riktiga gator i Eskilstuna.</span></span></button>
+      <button id="examSkog" class="lesson home" type="button"><span class="num">🎓</span><span class="txt"><span class="name">Uppkörning i Skogstorp</span><br><span class="what">Körprov från Anells väg till 3 gator i Skogstorp.</span></span></button>
+      <label class="row">Väder <select id="optWeatherQuick"><option value="">Soligt</option><option value="rain">Regn</option><option value="snow">Vinter / snö</option><option value="night">Mörker</option><option value="random">Slumpat</option></select></label>
+      <p id="eskilMsg" role="status"></p>
     </div>
-    <a class="btn" href="granska.html">🔍 Kartgranskaren: hitta fel på kartan</a>
-    <a class="btn" href="./">Tillbaka till frågorna</a>
+    <div id="tabLessons" hidden>
+      <div class="badgebox"><div id="badges"></div><div id="badgeText"></div></div>
+      <button id="daily" class="lesson daily" type="button"><span class="num">📅</span><span class="txt"><span class="name">Dagens körning</span><br><span class="what dsub"></span></span></button>
+      <button id="safetyBtn" class="lesson home" type="button"><span class="num">🔧</span><span class="txt"><span class="name">Säkerhetskontroll</span><br><span class="what">Valfri check inför uppkörningen: ljus, däck, broms, speglar och bälte.</span></span></button>
+      <div id="weak" class="weak" hidden></div>
+      <div id="lessons"></div>
+    </div>
+    <div id="tabSettings" hidden>
+      <label class="row"><input type="checkbox" id="opt3d"> 3D: kör inifrån bilen (bäst med mobilen på tvären; på datorn: dra med musen eller håll Z eller X för att titta åt sidan, håll kvar för att titta över axeln)</label>
+      <label class="row">Grafik (3D) <select id="optGfx"><option value="auto">Automatisk</option><option value="high">Hög (dator)</option><option value="fast">Snabb (mobil)</option></select></label>
+      <label class="row"><input type="checkbox" id="optCalm"> Lugnt läge (inget blink eller skak vid fel, inga extra faktarutor)</label>
+      <label class="row">Väder <select id="optWeather"><option value="">Soligt</option><option value="rain">Regn</option><option value="snow">Vinter / snö</option><option value="night">Mörker</option><option value="random">Slumpat</option></select></label>
+      <label class="row">Styrning <select id="optSteer"><option value="manual">Jag styr själv</option><option value="auto">Bilen följer vägen</option><option value="drag">Dra med tummen (mobil)</option><option value="tilt">Vrid mobilen som en ratt (liggande)</option></select></label>
+      <label class="row">Trafik <select id="optTraffic"><option value="0">Som vanligt</option><option value="1">Mer</option><option value="2">Mycket</option></select></label>
+      <label class="row">Fotgängare <select id="optWalkers"><option value="0">Som vanligt</option><option value="1">Fler</option><option value="2">Många</option></select></label>
+      <label class="row"><input type="checkbox" id="optFacts"> Visste du att… (små faktarutor medan du kör)</label>
+      <label class="row"><input type="checkbox" id="optVoice"> Läraren pratar (uppläsning)</label>
+      <div id="voiceBox" class="voice-box">
+        <div class="voice-row">
+          <label for="optVoiceSelect">Röst</label>
+          <select id="optVoiceSelect"></select>
+          <button id="optVoiceTest" type="button">▶ Provlyssna</button>
+        </div>
+        <div class="voice-row">
+          <label for="optVoiceRate">Hastighet</label>
+          <input id="optVoiceRate" type="range" min="0.8" max="1.15" step="0.05" value="0.98">
+          <span id="optVoiceRateOut" class="voice-rate">0,98×</span>
+        </div>
+        <p id="optVoiceTip" class="voice-tip"></p>
+      </div>
+      <label class="row"><input type="checkbox" id="optSound"> Ljud (motor, blinkers, vägljud, sirener)</label>
+      <div class="keys" id="keysHelp">
+        Tangentbord: <b>↑</b>/<b>W</b> gasa, <b>↓</b>/<b>S</b>/<b>Mellanslag</b> bromsa, <b>←</b>/<b>→</b> eller <b>A</b>/<b>D</b> styr, <b>Q</b>/<b>E</b> blinkar, <b>Z</b>/<b>X</b> titta åt sidan (3D), <b>H</b> helljus, <b>R</b> backen, <b>C</b> backkamera (3D), <b>F</b> farthållare, <b>T</b> tuta, <b>I</b> säg igen, <b>Backspace</b> backa 5 sek vid krock, <b>Esc</b> paus.<br>
+        Med "Bilen följer vägen" blinkar pilarna i stället, och bilen svänger dit du blinkar.<br>
+        Mobil: knapparna på skärmen. Stora pilar styr, små pilar blinkar.
+      </div>
+      <a class="btn" href="granska.html">🔍 Kartgranskaren: hitta fel på kartan</a>
+      <a class="btn" href="./">Tillbaka till frågorna</a>
+    </div>
   </div>
 </div>
 
@@ -339,6 +364,7 @@ body.calm #flash.on, body.calm #flash.good { box-shadow: none; }
   <div id="pad">
     <button id="bl" type="button" aria-label="Styr vänster">◀</button>
     <button id="br" type="button" aria-label="Styr höger">▶</button>
+    <div id="steerBar" aria-label="Styr genom att dra" hidden><div id="steerMid"></div><div id="steerKnob"></div></div>
     <button id="kl" type="button" aria-label="Blinka vänster">⇦</button>
     <button id="hb" type="button" aria-label="Helljus" hidden>💡</button>
     <button id="rv" type="button" aria-label="Backen" hidden>R</button>
@@ -352,6 +378,7 @@ body.calm #flash.on, body.calm #flash.good { box-shadow: none; }
   <div id="hud">
     <span class="blink" id="hudL">◀</span>
     <span id="hudGear" hidden>D</span>
+    <span id="hudCruise" hidden></span>
     <span id="speed">0</span><span id="kmh">km/h</span>
     <div id="limit">50</div>
     <span class="blink" id="hudR">▶</span>
@@ -362,8 +389,10 @@ body.calm #flash.on, body.calm #flash.good { box-shadow: none; }
   <div class="wrap">
     <h1>Vart ska vi?</h1>
     <div id="gpsHomes" class="seg"><button type="button" data-home="eskilstuna">Eskilstuna</button><button type="button" data-home="skogstorp">Skogstorp</button></div>
-    <p>Skriv gatan du vill köra till och välj den i listan.</p>
+    <div id="gpsStartRow" class="seg" hidden><button type="button" data-start="center">Starta i centrum</button><button type="button" data-start="anell">Starta på Anells väg</button></div>
+    <p>Skriv gatan du vill köra till eller välj ett snabbmål.</p>
     <input id="gpsQ" class="gpsq" type="search" placeholder="Till exempel Kungsgatan" autocomplete="off" enterkeyhint="search">
+    <div id="gpsQuick" class="gpsquick"></div>
     <p id="gpsMsg" role="status"></p>
     <div id="gpsList" class="gpslist"></div>
     <button class="btn" id="gpsBack" type="button">Tillbaka</button>
@@ -440,6 +469,7 @@ body.calm #flash.on, body.calm #flash.good { box-shadow: none; }
   <div class="wrap">
     <h1>Paus</h1>
     <button class="btn primary" id="resume" type="button">Fortsätt köra</button>
+    <button class="btn" id="pauseGps" type="button" hidden>🧭 Sätt / byt GPS-mål</button>
     <button class="btn" id="endRun" type="button" hidden>Avsluta och se hur det gick</button>
     <button class="btn" id="restart" type="button">Börja om lektionen</button>
     <button class="btn" id="quit" type="button">Till lektionerna</button>
@@ -452,6 +482,7 @@ body.calm #flash.on, body.calm #flash.good { box-shadow: none; }
     <div id="stars" class="stars"></div>
     <div id="newBadge" class="newbadge" hidden></div>
     <p id="summary"></p>
+    <div id="ecoNote" class="eco-note" hidden></div>
     <div id="faultList"></div>
     <div id="quiz" class="quiz" hidden></div>
     <button class="btn primary" id="rewindBtn" type="button" hidden>⏪ Backa 5 sek och försök igen (Backspace)</button>

@@ -139,6 +139,7 @@
     this.pending = null; this.endS = pc.s0 + pc.len; this.endP = pc.endPose();
     if (this.steps.onExit) this.steps.onExit(pc, this);
     this.build();
+    if (typeof updateGpsPath === "function" && G && G.gps) updateGpsPath();
   };
   Course.prototype.pieceAt = function (s) {
     for (var i = this.pieces.length - 1; i >= 0; i--) if (s >= this.pieces[i].s0) return this.pieces[i];
@@ -464,7 +465,7 @@
         }
         if (k === "parking") {
           ctx.save(); ctx.clip();
-          if (painting3d) { ctx.fillStyle = asphPattern(ctx, G.lesson.weather); ctx.fillRect(Math.max(l.bb[0], x - r), Math.max(l.bb[1], y - r), Math.min(l.bb[2], x + r) - Math.max(l.bb[0], x - r), Math.min(l.bb[3], y + r) - Math.max(l.bb[1], y - r)); }
+          if (painting3d) { ctx.fillStyle = asphPattern(ctx, G.weather); ctx.fillRect(Math.max(l.bb[0], x - r), Math.max(l.bb[1], y - r), Math.min(l.bb[2], x + r) - Math.max(l.bb[0], x - r), Math.min(l.bb[3], y + r) - Math.max(l.bb[1], y - r)); }
           var bestL = 0, ang = 0, P = l.pts;
           for (var pi = 0; pi < P.length; pi++) {
             var pa = P[pi], pb = P[(pi + 1) % P.length], pdx = pb.x - pa.x, pdy = pb.y - pa.y, pl = Math.hypot(pdx, pdy);
@@ -696,7 +697,7 @@
       ctx.closePath();
     };
     if (painting3d) {
-      if (!G_NIGHT && G.lesson.weather !== "rain") {
+      if (!G_NIGHT && G.weather !== "rain") {
         var sx = -0.68, sy = -0.37;
         ctx.fillStyle = "rgba(10,18,14,0.24)";
         mapHousesNear(A, x, y, r, all).forEach(function (h) {
@@ -986,11 +987,12 @@
   var G_NIGHT = false, G_SNOW = false, painting3d = false;
   var BASE_COL = { grass: COL.grass, grassDark: COL.grassDark, walk: COL.walk, tree: COL.tree, treeLight: COL.treeLight, asph: COL.asph };
   function setWeather(w) {
-    var snow = w === "snow" || w === "ice";
+    var snow = w === "snow" || w === "ice", prevSnow = G_SNOW;
     G_NIGHT = w === "night"; G_SNOW = snow;
     COL.grass = snow ? "#e6ebee" : BASE_COL.grass; COL.grassDark = snow ? "#d5dce0" : BASE_COL.grassDark;
     COL.walk = snow ? "#dfe3e6" : BASE_COL.walk; COL.treeLight = snow ? "#f2f5f7" : BASE_COL.treeLight;
     COL.tree = snow ? "#3b5a40" : BASE_COL.tree; COL.asph = w === "ice" ? "#687886" : snow ? "#5d6268" : BASE_COL.asph;
+    if (prevSnow !== snow && typeof miniTiles !== "undefined") { miniTiles = {}; miniTileN = 0; miniT = -9; }
   }
   function applyCalm() { document.body.classList.toggle("calm", !!store.calm); }
   applyCalm();
@@ -998,17 +1000,23 @@
 
   function startLesson(idx) {
     var L = LESSONS[idx];
-    setWeather(L.weather);
+    var w = L.weather || (store.weather === "random" ? ["", "rain", "snow", "night"][Math.floor(Math.random() * 4)] : (store.weather || ""));
+    setWeather(w);
     applyCalm();
     G = {
-      idx: idx, lesson: L, t: 0, npcs: [], faults: [], faultKeys: {}, msg: [], cur: null, curT: 0, lastSay: "", over: false, paused: false,
+      idx: idx, lesson: L, weather: w, gfx: store.gfx || "auto", t: 0, npcs: [], faults: [], faultKeys: {}, msg: [], cur: null, curT: 0, lastSay: "", over: false, paused: false,
       p: { s: L.start ? L.start.s : 4, v: L.start ? L.start.v / KMH : 0, d: L.start ? L.start.d : 0, td: L.start ? L.start.d : 0,
            blink: 0, blinkS: -1e9, laneT: 0, a: 0, x: 0, y: 0, stillT: 0, overT: 0, leftT: 0, closeT: 0, hl: CAR.hl, hw: CAR.hw },
       cam: { x: 0, y: 0, a: 0, sc: 12 }, crashed: false, finishT: -1, factShown: {}, factNext: null, factT: 0, lastFact: -99
     };
-    G.grip = L.grip || (L.weather === "snow" ? 0.32 : L.weather === "rain" ? 0.76 : 1.0);
+    G.grip = L.grip || (w === "snow" ? 0.32 : w === "rain" ? 0.76 : 1.0);
     G.manual = !!L.manual || store.steer !== "auto";
     document.getElementById("pad").classList.toggle("auto", !G.manual);
+    document.getElementById("pad").classList.toggle("drag", G.manual && store.steer === "drag");
+    var sbEl = document.getElementById("steerBar");
+    if (sbEl) sbEl.hidden = !(G.manual && store.steer === "drag");
+    steerDrag = 0; if (steerKnobEl) steerKnobEl.style.transform = "";
+    G.cruiseV = 0; G.gpGas = 0; G.gpBrake = 0; G.gpSteer = 0;
     document.getElementById("bl").setAttribute("aria-label", G.manual ? "Styr vänster" : "Blinka vänster");
     document.getElementById("br").setAttribute("aria-label", G.manual ? "Styr höger" : "Blinka höger");
     G.p.steer = 0;
@@ -1028,7 +1036,7 @@
     }
     document.querySelector("#say .who").textContent = L.exam ? "INSPEKTÖREN" : "LÄRAREN";
     document.querySelector("#say .face").textContent = L.exam ? "📋" : "🧑‍🏫";
-    document.getElementById("hb").hidden = L.weather !== "night";
+    document.getElementById("hb").hidden = w !== "night";
     G.rec = []; G.recT = 0; G.p.high = false; G.p.gear = "D"; G.aquaT = 0;
     G.revCam = false; G.revHide = false; G.rearObs = null;
     document.getElementById("rv").hidden = !G.manual;
@@ -1045,6 +1053,9 @@
     document.getElementById("gps").hidden = !G.gps;
     document.getElementById("navHint").hidden = true;
     document.getElementById("street").hidden = true;
+    G.eco = { hardBrakes: 0, harshAccel: 0, brakeCd: 0, accelCd: 0, prevV: G.p.v };
+    G.gpsPath = null; G.examGoals = null; G.examStage = 0;
+    if (G.gps) updateGpsPath();
     sayText.textContent = ""; sayEl.className = "";
     show("game");
     ensureAudio();
@@ -1164,7 +1175,7 @@
     if (pend && pend.kind === "round" && pend.s0 - p.s < 120) wantFact(SITUATION_FACTS.round);
     if (pend && pend.light && pend.s0 - p.s < 140) wantFact(SITUATION_FACTS.light);
     if (pc.kind === "mv") wantFact(p.s - pc.s0 > 200 ? SITUATION_FACTS.mv2 : SITUATION_FACTS.mv);
-    if (G.lesson.weather === "snow" && G.t > 20) wantFact(G.t > 70 ? SITUATION_FACTS.snow2 : SITUATION_FACTS.snow);
+    if (G.weather === "snow" && G.t > 20) wantFact(G.t > 70 ? SITUATION_FACTS.snow2 : SITUATION_FACTS.snow);
     c.feats.forEach(function (f) {
       if (f.kind === "rail" && f.s - p.s < 200 && f.s - p.s > 60) wantFact(SITUATION_FACTS.rail);
       if (f.kind === "zebra" && f.s - p.s < 90 && f.s - p.s > 40) wantFact(SITUATION_FACTS.zebra);
@@ -1292,6 +1303,8 @@
     else if ((k === "i" || k === "I") && !e.repeat) repeatSay();
     else if ((k === "q" || k === "Q") && !e.repeat) setBlink(-1);
     else if ((k === "e" || k === "E") && !e.repeat) setBlink(1);
+    else if ((k === "f" || k === "F") && !e.repeat) toggleCruise();
+    else if ((k === "t" || k === "T") && !e.repeat) honk(true);
     else if (k === "Escape" || k === "p" || k === "P") pause();
     else return;
     e.preventDefault();
@@ -1302,6 +1315,7 @@
     if (k === "ArrowDown" || k === "s" || k === "S" || k === " ") keys.brake = false;
     if (k === "ArrowLeft" || k === "a" || k === "A") keys.left = false;
     if (k === "ArrowRight" || k === "d" || k === "D") keys.right = false;
+    if (k === "t" || k === "T") honk(false);
   });
   function hold(id, key) {
     var b = document.getElementById(id);
@@ -1334,20 +1348,135 @@
   document.getElementById("rv").addEventListener("pointerdown", function (e) { e.preventDefault(); toggleGear(); });
   document.getElementById("camBtn").addEventListener("click", function () { toggleRevCam(); });
   document.getElementById("revClose").addEventListener("click", function () { if (!G) return; if (G.p.gear === "R") G.revHide = true; else G.revCam = false; });
-  function toggleHigh() { if (!G || G.lesson.weather !== "night") return; G.p.high = !G.p.high; tick(0.6); }
+  function toggleHigh() { if (!G || G.weather !== "night") return; G.p.high = !G.p.high; tick(0.6); }
+  function toggleCruise() {
+    if (!G || G.over || G.crashed) return;
+    if (G.cruiseV > 0) { G.cruiseV = 0; tick(0.5); return; }
+    if (G.p.gear === "R" || G.p.v * KMH < 20) { say("Farthållaren fungerar från 20 km/h.", "warn"); return; }
+    var tgt = Math.max(20, Math.round(G.p.v * KMH / 5) * 5);
+    G.cruiseV = tgt / KMH; tick(0.7);
+  }
+  var steerDrag = 0, steerBarEl = document.getElementById("steerBar"), steerKnobEl = document.getElementById("steerKnob");
+  if (steerBarEl) {
+    var sbPtr = null;
+    var updateSteerDrag = function (e) {
+      var r = steerBarEl.getBoundingClientRect(), cx = r.left + r.width / 2;
+      steerDrag = clamp((e.clientX - cx) / (r.width * 0.42), -1, 1);
+      if (steerKnobEl) steerKnobEl.style.transform = "translateX(" + Math.round(steerDrag * 42) + "px)";
+    };
+    steerBarEl.addEventListener("pointerdown", function (e) { e.preventDefault(); sbPtr = e.pointerId; try { steerBarEl.setPointerCapture(e.pointerId); } catch (er) {} ensureAudio(); updateSteerDrag(e); });
+    steerBarEl.addEventListener("pointermove", function (e) { if (sbPtr === e.pointerId) updateSteerDrag(e); });
+    var endSteerDrag = function (e) { if (sbPtr !== e.pointerId) return; sbPtr = null; steerDrag = 0; if (steerKnobEl) steerKnobEl.style.transform = ""; };
+    steerBarEl.addEventListener("pointerup", endSteerDrag);
+    steerBarEl.addEventListener("pointercancel", endSteerDrag);
+  }
+  var gpPrev = {};
+  function pollGamepad() {
+    if (!navigator.getGamepads) return;
+    var pads = navigator.getGamepads(), gp = null;
+    for (var i = 0; pads && i < pads.length; i++) { if (pads[i] && pads[i].connected) { gp = pads[i]; break; } }
+    if (!gp) { G.gpSteer = 0; G.gpGas = 0; G.gpBrake = 0; return; }
+    var ax0 = gp.axes && gp.axes[0] || 0;
+    G.gpSteer = Math.abs(ax0) > 0.12 ? clamp((Math.abs(ax0) - 0.12) / 0.88, 0, 1) * (ax0 < 0 ? -1 : 1) : 0;
+    var b = gp.buttons || [];
+    G.gpGas = b[7] ? b[7].value : 0;
+    G.gpBrake = b[6] ? b[6].value : 0;
+    var edge = function (idx, fn) { var on = !!(b[idx] && b[idx].pressed); if (on && !gpPrev[idx]) fn(); gpPrev[idx] = on; };
+    edge(4, function () { setBlink(-1); });
+    edge(5, function () { setBlink(1); });
+    edge(1, toggleGear);
+    edge(3, toggleHigh);
+    edge(9, pause);
+    var aOn = !!(b[0] && b[0].pressed);
+    if (aOn !== !!gpPrev[0]) { gpPrev[0] = aOn; honk(aOn); }
+  }
   document.getElementById("hb").addEventListener("pointerdown", function (e) { e.preventDefault(); toggleHigh(); });
   document.getElementById("kl").addEventListener("pointerdown", function (e) { e.preventDefault(); setBlink(-1); });
   document.getElementById("kr").addEventListener("pointerdown", function (e) { e.preventDefault(); setBlink(1); });
-  window.addEventListener("blur", function () { keys.gas = keys.brake = keys.left = keys.right = false; });
+  window.addEventListener("blur", function () { keys.gas = keys.brake = keys.left = keys.right = false; honk(false); });
+  document.addEventListener("visibilitychange", function () { if (document.hidden) { honk(false); muteAudio(); } });
 
   // ---------- sound ----------
-  var AC = null, sirenOsc = null, sirenGain = null;
+  var AC = null, sirenOsc = null, sirenGain = null, CA = null;
+  function buildCarAudio() {
+    if (!AC || CA) return;
+    var master = AC.createGain(); master.gain.value = 0; master.connect(AC.destination);
+    // Warm engine hum: sawtooth + sub-triangle through a velocity-reactive lowpass filter.
+    var engOsc = AC.createOscillator(), engSub = AC.createOscillator();
+    var engFlt = AC.createBiquadFilter(), engGain = AC.createGain();
+    engOsc.type = "sawtooth"; engSub.type = "triangle";
+    engOsc.frequency.value = 54; engSub.frequency.value = 27;
+    engFlt.type = "lowpass"; engFlt.frequency.value = 200; engFlt.Q.value = 1.2;
+    engGain.gain.value = 0;
+    engOsc.connect(engFlt); engSub.connect(engFlt); engFlt.connect(engGain); engGain.connect(master);
+    engOsc.start(); engSub.start();
+
+    // Looping 2s noise buffer shared for tire/asphalt roll, rain ambience and brake/skid hiss.
+    var nLen = Math.floor(AC.sampleRate * 2), nBuf = AC.createBuffer(1, nLen, AC.sampleRate);
+    var nData = nBuf.getChannelData(0);
+    for (var i = 0; i < nLen; i++) nData[i] = Math.random() * 2 - 1;
+    var roadSrc = AC.createBufferSource(); roadSrc.buffer = nBuf; roadSrc.loop = true;
+    var roadFlt = AC.createBiquadFilter(); roadFlt.type = "bandpass"; roadFlt.frequency.value = 320; roadFlt.Q.value = 0.7;
+    var roadGain = AC.createGain(); roadGain.gain.value = 0;
+    roadSrc.connect(roadFlt); roadFlt.connect(roadGain); roadGain.connect(master); roadSrc.start();
+
+    var rainSrc = AC.createBufferSource(); rainSrc.buffer = nBuf; rainSrc.loop = true;
+    var rainFlt = AC.createBiquadFilter(); rainFlt.type = "bandpass"; rainFlt.frequency.value = 1850; rainFlt.Q.value = 0.55;
+    var rainGain = AC.createGain(); rainGain.gain.value = 0;
+    rainSrc.connect(rainFlt); rainFlt.connect(rainGain); rainGain.connect(master); rainSrc.start();
+
+    var skidSrc = AC.createBufferSource(); skidSrc.buffer = nBuf; skidSrc.loop = true;
+    var skidFlt = AC.createBiquadFilter(); skidFlt.type = "bandpass"; skidFlt.frequency.value = 1150; skidFlt.Q.value = 2.4;
+    var skidGain = AC.createGain(); skidGain.gain.value = 0;
+    skidSrc.connect(skidFlt); skidFlt.connect(skidGain); skidGain.connect(master); skidSrc.start();
+
+    CA = { master: master, engOsc: engOsc, engSub: engSub, engFlt: engFlt, engGain: engGain,
+      roadFlt: roadFlt, roadGain: roadGain, rainGain: rainGain, skidGain: skidGain, noiseBuf: nBuf,
+      hornOn: false, hornGain: null, hornA: null, hornB: null };
+  }
   function ensureAudio() {
     if (!store.sound) return;
     try {
       if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)();
       if (AC.state === "suspended") AC.resume();
-    } catch (e) { AC = null; }
+      buildCarAudio();
+    } catch (e) { AC = null; CA = null; }
+  }
+  function muteAudio() {
+    if (!AC || !CA) return;
+    try { CA.master.gain.setTargetAtTime(0, AC.currentTime, 0.04); } catch (e) { /* ignore */ }
+  }
+  function updateAudio() {
+    if (!AC || !CA) return;
+    var now = AC.currentTime;
+    var active = store.sound && G && !G.paused && !G.over && !G.crashed && !document.hidden && !gameEl.hidden;
+    if (!active) {
+      CA.master.gain.setTargetAtTime(0, now, 0.05);
+      return;
+    }
+    var speaking = !!(window.speechSynthesis && window.speechSynthesis.speaking);
+    var calmScale = store.calm ? 0.5 : 1.0;
+    var masterVol = (speaking ? 0.35 : 1.0) * calmScale;
+    CA.master.gain.setTargetAtTime(masterVol, now, 0.08);
+
+    var p = G.p, kmh = Math.abs(p.v) * KMH;
+    var rev = p.gear === "R" ? Math.min(0.45, 0.16 + kmh * 0.02) :
+      (kmh < 2 ? 0.13 : Math.min(0.92, 0.16 + ((kmh % 28) / 28) * 0.48 + (kmh / 160) * 0.28 + (keys.gas ? 0.10 : 0)));
+    var freq = 48 + rev * 108;
+    CA.engOsc.frequency.setTargetAtTime(freq, now, 0.06);
+    CA.engSub.frequency.setTargetAtTime(freq * 0.5, now, 0.06);
+    CA.engFlt.frequency.setTargetAtTime(175 + rev * 490 + (keys.gas ? 90 : 0), now, 0.07);
+    CA.engGain.gain.setTargetAtTime(0.014 + rev * 0.028 + (keys.gas ? 0.008 : 0), now, 0.06);
+
+    var roadFrac = clamp((kmh - 15) / 95, 0, 1);
+    CA.roadFlt.frequency.setTargetAtTime(240 + roadFrac * 340, now, 0.1);
+    CA.roadGain.gain.setTargetAtTime(roadFrac * (G.weather === "rain" ? 0.026 : 0.018), now, 0.08);
+
+    var isRain = (G.weather || G.lesson.weather) === "rain";
+    CA.rainGain.gain.setTargetAtTime(isRain ? 0.012 + roadFrac * 0.008 : 0, now, 0.15);
+
+    var skidding = G.aquaT > 0 || (keys.brake && p.v > 4 && (G.grip < 0.85 || p.v > 14));
+    CA.skidGain.gain.setTargetAtTime(skidding ? (G.aquaT > 0 ? 0.022 : 0.016) : 0, now, 0.05);
   }
   function beep(freq, len, vol) {
     if (!store.sound) return;
@@ -1358,9 +1487,69 @@
     g.gain.setValueAtTime(vol || 0.05, AC.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, AC.currentTime + len);
     o.connect(g); g.connect(AC.destination); o.start(); o.stop(AC.currentTime + len);
   }
-  function tick(vol) { beep(1800, 0.03, 0.03 * (vol || 1)); }
+  function tick(vol, off) {
+    if (!store.sound) return;
+    ensureAudio();
+    if (!AC) return;
+    var o = AC.createOscillator(), g = AC.createGain();
+    o.type = "triangle"; o.frequency.value = off ? 720 : 950;
+    var now = AC.currentTime;
+    g.gain.setValueAtTime(0.026 * (vol || 1), now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.024);
+    o.connect(g); g.connect(AC.destination); o.start(now); o.stop(now + 0.026);
+  }
+  function thump(power) {
+    if (!store.sound) return;
+    ensureAudio();
+    if (!AC) return;
+    var now = AC.currentTime, amp = clamp(power || 1, 0.3, 2.0);
+    var o = AC.createOscillator(), g = AC.createGain();
+    o.type = "sine";
+    o.frequency.setValueAtTime(115 + amp * 15, now);
+    o.frequency.exponentialRampToValueAtTime(34, now + 0.14);
+    g.gain.setValueAtTime(0.09 * amp, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+    o.connect(g); g.connect(AC.destination); o.start(now); o.stop(now + 0.17);
+    if (amp > 1.2 && CA && CA.noiseBuf) {
+      var ns = AC.createBufferSource(); ns.buffer = CA.noiseBuf;
+      var nf = AC.createBiquadFilter(); nf.type = "lowpass"; nf.frequency.value = 340;
+      var ng = AC.createGain(); ng.gain.setValueAtTime(0.08, now); ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+      ns.connect(nf); nf.connect(ng); ng.connect(AC.destination); ns.start(now); ns.stop(now + 0.24);
+    }
+  }
+  function honk(on) {
+    if (!on) {
+      if (CA && CA.hornOn && AC) {
+        CA.hornOn = false;
+        try { CA.hornGain.gain.setTargetAtTime(0, AC.currentTime, 0.02); } catch (e) { /* ignore */ }
+      }
+      return;
+    }
+    if (!store.sound || !G || G.paused || G.over || G.crashed) return;
+    ensureAudio();
+    if (!AC || !CA) return;
+    if (!CA.hornGain) {
+      var hf = AC.createBiquadFilter(); hf.type = "lowpass"; hf.frequency.value = 1350;
+      var hg = AC.createGain(); hg.gain.value = 0;
+      var ha = AC.createOscillator(), hb = AC.createOscillator();
+      ha.type = "sawtooth"; hb.type = "triangle";
+      ha.frequency.value = 400; hb.frequency.value = 500;
+      ha.connect(hf); hb.connect(hf); hf.connect(hg); hg.connect(AC.destination);
+      ha.start(); hb.start();
+      CA.hornGain = hg; CA.hornA = ha; CA.hornB = hb;
+    }
+    CA.hornOn = true;
+    CA.hornGain.gain.setTargetAtTime(store.calm ? 0.035 : 0.06, AC.currentTime, 0.015);
+    // Startle jaywalkers or moose close ahead when honking.
+    var p = G.p;
+    G.npcs.forEach(function (n) {
+      if (n.gone || n.honked || (n.kind !== "moose" && !(n.kind === "ped" && !n.owner))) return;
+      var q = npcPose(n);
+      if (q && Math.hypot(q.x - p.x, q.y - p.y) < 35) { n.honked = true; n.vu *= 1.45; }
+    });
+  }
   function siren(level) {
-    if (!AC || !store.sound) return;
+    if (!AC || !store.sound) { if (sirenGain) sirenGain.gain.value = 0; return; }
     if (!sirenOsc) {
       sirenOsc = AC.createOscillator(); sirenGain = AC.createGain(); sirenOsc.type = "triangle";
       sirenGain.gain.value = 0; sirenOsc.connect(sirenGain); sirenGain.connect(AC.destination); sirenOsc.start();
@@ -1418,6 +1607,7 @@
   function update(dt) {
     var p = G.p, course = G.course;
     G.t += dt;
+    pollGamepad();
     // Pedals.
     var a;
     // Backing with the down arrow (the brake pedal on the phone): standing still, press it again and
@@ -1440,9 +1630,10 @@
     if (p.gear === "R" || G.revCam) G.rearObs = scanRear(p);
     else G.rearObs = null;
     if (p.gear === "R") {
+      G.cruiseV = 0;
       // Reverse: the down arrow backs slowly, at most about 6 km/h; the up arrow brakes.
-      if (keys.brake) p.v = Math.max(-1.7, p.v - 1.6 * dt);
-      else if (keys.gas) p.v = Math.min(0, p.v + 7.5 * G.grip * dt);
+      if (keys.brake || G.gpBrake > 0.12) p.v = Math.max(-1.7, p.v - 1.6 * dt);
+      else if (keys.gas || G.gpGas > 0.12) p.v = Math.min(0, p.v + 7.5 * G.grip * dt);
       else p.v = Math.min(0, p.v + 0.8 * dt);
       // Parking sensor beeps accelerate as an obstacle gets closer behind the rear bumper.
       var rd = G.rearObs ? G.rearObs.d : 99;
@@ -1451,13 +1642,23 @@
       G.revT = (G.revT || 0) + dt;
       if ((p.v < -0.2 || rd < 2.5) && G.revT > pdcInt) { G.revT = 0; beep(pdcFreq, rd < 0.65 ? 0.08 : 0.055, rd < 1.3 ? 0.04 : 0.028); }
     } else {
-      if (keys.brake) a = -8.3 * G.grip;
-      else if (keys.gas) a = (3.4 * (1 - p.v / 48) + 0.3) * (0.55 + 0.45 * G.grip);
+      if (keys.brake || G.gpBrake > 0.12) { G.cruiseV = 0; a = -8.3 * G.grip * (keys.brake ? 1 : G.gpBrake); }
+      else if (keys.gas || G.gpGas > 0.12) { var th = keys.gas ? 1 : G.gpGas; a = (3.4 * (1 - p.v / 48) + 0.3) * (0.55 + 0.45 * G.grip) * th; }
+      else if (G.cruiseV > 0) a = clamp((G.cruiseV - p.v) * 1.6, -1.4, 2.2 * (0.55 + 0.45 * G.grip));
       else a = -0.3 - p.v * 0.006;
       // Hills: the slope pulls the car back uphill and on downhill (one standing still is held).
       var gr = slopeAt(p);
-      if (gr && (p.v > 0.3 || keys.gas)) a -= 9.81 * gr;
+      if (gr && (p.v > 0.3 || keys.gas || G.gpGas > 0.12)) a -= 9.81 * gr;
       p.v = Math.max(0, p.v + a * dt);
+    }
+    if (G.eco && p.gear !== "R") {
+      var dv = dt > 0 ? (p.v - G.eco.prevV) / dt : 0;
+      G.eco.prevV = p.v;
+      G.eco.brakeCd = Math.max(0, G.eco.brakeCd - dt);
+      G.eco.accelCd = Math.max(0, G.eco.accelCd - dt);
+      var emergency = G.npcs.some(function (n) { return (n.kind === "moose" || n.kind === "child") && !n.done && Math.abs(n.s - p.s) < 45; }) || (curPiece().st && curPiece().st.brakeTest);
+      if (dv < -5.5 && p.v > 2 && !emergency && G.eco.brakeCd <= 0) { G.eco.hardBrakes++; G.eco.brakeCd = 2.0; }
+      if ((keys.gas || G.gpGas > 0.7) && dv > 2.6 && p.v > 4 && G.eco.accelCd <= 0) { G.eco.harshAccel++; G.eco.accelCd = 3.0; }
     }
     if (G.manual) moveManual(dt);
     else moveOnPath(dt);
@@ -1636,7 +1837,7 @@
   function resyncRealCourse(A) {
     var p = G.p;
     if (!window.RIKTIG || G.t - (G.resyncT || -99) < 2.5) return false;
-    var st = window.RIKTIG.steps(A, { at: { x: p.x, y: p.y }, heading: p.a, resync: true, dest: G.gps, jh: JH, rbArm: RB.arm });
+    var st = window.RIKTIG.steps(A, { at: { x: p.x, y: p.y }, heading: p.a, resync: true, dest: G.gps, exam: !!G.lesson.exam, jh: JH, rbArm: RB.arm });
     if (!st || !st.length) return false;
     G.resyncT = G.t;
     G.distOff = (G.distOff || 0) + Math.max(0, p.s);
@@ -1645,6 +1846,7 @@
     G.npcs = G.npcs.filter(function (n) { return !n.owner && n.mode !== "path"; });
     p.s = project(0); p.d = sideOf(p.s); p.td = p.d; G.prevS = p.s; G.lane = null;
     G.gpsKey = null;
+    if (G.gps) updateGpsPath();
     return true;
   }
   function sideOf(s) {
@@ -1658,10 +1860,24 @@
   function moveManual(dt) {
     var p = G.p, course = G.course;
     var maxS = 0.62 / (1 + p.v * p.v / 60);
-    var want = keys.left && !keys.right ? -maxS : keys.right && !keys.left ? maxS : 0;
-    var rate = want === 0 ? 2.4 : 1.5;
+    var dig = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
     var tl = tiltSteer();
-    if (tl !== null && !keys.left && !keys.right) { want = tl * maxS; rate = 3; }
+    var analog = Math.abs(G.gpSteer || 0) > 0.01 ? G.gpSteer : Math.abs(steerDrag) > 0.01 ? steerDrag : tl;
+    var want = 0, rate;
+    if (dig !== 0) {
+      p.steerHold = Math.min(0.4, (p.steerHold || 0) + dt);
+      var hf = p.steerHold / 0.4;
+      want = dig * maxS;
+      rate = maxS * (1.25 + 2.6 * hf);
+    } else if (analog !== null && analog !== undefined) {
+      p.steerHold = 0;
+      var sgnA = analog < 0 ? -1 : 1;
+      want = sgnA * Math.pow(Math.min(1, Math.abs(analog)), 1.35) * maxS;
+      rate = Math.max(2.2, maxS * 5.0);
+    } else {
+      p.steerHold = 0;
+      rate = clamp(1.8 + p.v * 0.14, 1.8, 4.2);
+    }
     p.steer += clamp(want - p.steer, -rate * dt, rate * dt);
     p.steer = clamp(p.steer, -maxS - 0.04, maxS + 0.04);
     var bite = (0.35 + 0.65 * G.grip) * (G.aquaT > 0 ? 0.1 : 1);
@@ -1855,7 +2071,7 @@
   }
   function checkRules(dt) {
     var p = G.p, pc = curPiece(), kmh = p.v * KMH, lim = G.limit = limitAt(p.s);
-    if (G.lesson.weather === "night" && pc.kind === "road" && pc.env !== "stad") {
+    if (G.weather === "night" && pc.kind === "road" && pc.env !== "stad") {
       var meet = G.npcs.some(function (n) { return n.mode === "path" && n.dir < 0 && n.s > p.s && n.s - p.s < 150; });
       if (meet && p.high) { G.glareT = (G.glareT || 0) + dt; if (G.glareT > 1.5) fault("glare:" + pc.index, "Blända av! Byt till halvljus när du möter någon.", false); }
       else G.glareT = 0;
@@ -1874,7 +2090,10 @@
     });
     // Speed bumps.
     G.course.feats.forEach(function (f) {
-      if (f.kind === "bump" && crossedFront(f.s) && kmh > lim + 7) fault("bump:" + f.s, "För fort över farthindret!", false);
+      if (f.kind === "bump" && crossedFront(f.s)) {
+        thump(clamp(0.45 + kmh / 55, 0.4, 1.3));
+        if (kmh > lim + 7) fault("bump:" + f.s, "För fort över farthindret!", false);
+      }
     });
     // Speed: more than 5 km/h over for two seconds.
     // A gentle word first (once per stretch of road), so the fault never comes out of nowhere.
@@ -1980,6 +2199,15 @@
       G.npcs.push(new Walker({ kind: "child", s: pc.s0 + st.child.s, u: 3.4, vu: -1.7, owner: pc, trigger: 0, color: "#f18f01" }));
     }
     signRoad(pc, dt, t);
+    if (st.finish && G.examGoals && G.examStage < G.examGoals.length - 1 && t > 6 && !pc.examNext) {
+      pc.examNext = true;
+      G.examStage++;
+      G.gps = G.examGoals[G.examStage];
+      G.resyncT = -99;
+      say("Bra, nu fortsätter vi mot " + G.gps + " (" + (G.examStage + 1) + " av " + G.examGoals.length + ").", "good");
+      if (mapArea()) resyncRealCourse(mapArea());
+      return;
+    }
     if (st.finish && t > 12 && t <= pc.len + 30) {
       if (p.v < 0.3 && G.finishT < 0) G.finishT = G.t;
       if (t > pc.len - 3) { p.v = 0; if (G.finishT < 0) G.finishT = G.t; }
@@ -1998,11 +2226,13 @@
   // More traffic and more people than the lesson itself has, from the menu settings.
   function extraLife(pc, dt, t) {
     var p = G.p, lvT = store.traffic || 0, lvP = store.walkers || 0;
-    if (pc.env === "stad" && lvP && !pc.strollers && t > -150) {
+    if (pc.env === "stad" && !pc.strollers && t > -150 && (lvP > 0 || (pc.st.real && !pc.st.noWalk && pc.len > 60))) {
       pc.strollers = true;
-      var r = rng(pc.s0 + 5), n = Math.round(pc.len / 45 * lvP);
+      var r = rng(pc.s0 + 5);
+      var n = lvP > 0 ? Math.round(pc.len / 45 * lvP) : (pc.len > 115 ? 2 : 1);
+      var rOff = eR(pc) + (pc.parking ? 2.5 : 0) + 1.15, lOff = eL(pc) - 1.15;
       for (var i = 0; i < n; i++) {
-        var right = r() < 0.5, u = right ? 3.05 + (pc.parking ? 2.5 : 0) : -6.55;
+        var right = r() < 0.5, u = right ? rOff : lOff;
         var wk = new Walker({ kind: "stroll", s: pc.s0 + 10 + r() * (pc.len - 20), u: u, vs: (r() < 0.5 ? -1 : 1) * (1.0 + r() * 0.5) });
         wk.lo = pc.s0 + 4; wk.hi = pc.s0 + pc.len - 4; G.npcs.push(wk);
       }
@@ -2768,9 +2998,9 @@
   // Collisions and off-road stops the run so the driver can see what happened and press Backspace to rewind 5 s.
   function crash(text) {
     if (NO_CRASH || G.over || G.crashed) return;
-    G.crashed = true; G.p.v = 0;
+    G.crashed = true; G.p.v = 0; G.cruiseV = 0; honk(false); muteAudio();
     G.faults.push({ title: text, info: FAULT_INFO.crash, serious: true, kind: "crash", t: G.t });
-    say(text, "bad", true); flash("on"); beep(110, 0.5, 0.08); shake("big");
+    say(text, "bad", true); flash("on"); thump(1.6); shake("big");
     G.finishT = G.t + 1.6;
   }
 
@@ -2913,7 +3143,7 @@
     });
     if (pc.kind === "mv") {
       if (!painting3d) pc.decor.forEach(function (d) { disc(COL.tree, d.u, -d.w, d.r); disc(COL.treeLight, d.u - d.r * 0.25, -d.w - d.r * 0.25, d.r * 0.55); });
-      else if (!G_NIGHT && G.lesson.weather !== "rain") {
+      else if (!G_NIGHT && G.weather !== "rain") {
         ctx.fillStyle = "rgba(10,18,12,0.22)";
         pc.decor.forEach(function (d) {
           if (d.t !== "tree") return;
@@ -2930,7 +3160,7 @@
           ctx.fillStyle = G_SNOW ? "#cfd5db" : "#9c9991";
           var wx = d.u > 0 ? d.u - 2.2 : d.u + d.dep;
           ctx.fillRect(wx, -d.w - d.len * 0.5 - 1.0, 2.2, 2.0);
-          if (!G_NIGHT && G.lesson.weather !== "rain") {
+          if (!G_NIGHT && G.weather !== "rain") {
             ctx.fillStyle = "rgba(10,18,14,0.24)";
             ctx.fillRect(d.u - 0.68 * 2.8, -d.w - d.len - 0.37 * 2.8, d.dep, d.len);
           }
@@ -2939,7 +3169,7 @@
         }
       });
       if (!painting3d) pc.decor.forEach(function (d) { if (d.t === "tree") { disc(COL.tree, d.u, -d.w, d.r); disc(COL.treeLight, d.u - d.r * 0.25, -d.w - d.r * 0.25, d.r * 0.55); } });
-      else if (!G_NIGHT && G.lesson.weather !== "rain") {
+      else if (!G_NIGHT && G.weather !== "rain") {
         ctx.fillStyle = "rgba(10,18,12,0.22)";
         pc.decor.forEach(function (d) {
           if (d.t !== "tree") return;
@@ -2952,7 +3182,7 @@
           ctx.fillStyle = "rgba(0,0,0,0.06)"; for (var k = 1; k < d.dep; k += 2.2) ctx.fillRect(d.u + k, -d.w - d.len, 0.6, d.len); }
       });
       if (!painting3d) pc.decor.forEach(function (d) { if (d.t === "tree") { disc("rgba(0,0,0,0.18)", d.u + 0.5, -d.w + 0.7, d.r); disc(COL.tree, d.u, -d.w, d.r); disc(COL.treeLight, d.u - d.r * 0.25, -d.w - d.r * 0.25, d.r * 0.55); } });
-      else if (!G_NIGHT && G.lesson.weather !== "rain") {
+      else if (!G_NIGHT && G.weather !== "rain") {
         ctx.fillStyle = "rgba(10,18,12,0.22)";
         pc.decor.forEach(function (d) {
           if (d.t !== "tree") return;
@@ -2976,7 +3206,7 @@
         // the ramp bends off to the right past the deceleration lane while keeping asphalt under the car during finish
         ctx.fillStyle = COL.asph; ctx.beginPath(); ctx.moveTo(1.75, -st.dec[1]); ctx.lineTo(5.25, -st.dec[1]); ctx.lineTo(30, -st.dec[1] - 60); ctx.lineTo(24, -st.dec[1] - 62); ctx.closePath(); ctx.fill(); }
       if (painting3d) {
-        var patMv = asphPattern(ctx, G.lesson.weather);
+        var patMv = asphPattern(ctx, G.weather);
         rect(patMv, -6.0, 4.3, 0, mvEnd); rect(patMv, -21.3, -10.7, 0, mvEnd);
         [-0.6, 0.6, -4.1, -2.9].forEach(function (tu) { rect("rgba(0,0,0,0.055)", tu - 0.25, tu + 0.25, 0, mvEnd); });
       }
@@ -2985,7 +3215,7 @@
       var er = eR(pc) + (pc.parking ? 2.5 : 0), el = eL(pc);
       rect(COL.asph, el, er, 0, roadEnd);
       if (painting3d) {
-        rect(asphPattern(ctx, G.lesson.weather), el, er, 0, roadEnd);
+        rect(asphPattern(ctx, G.weather), el, er, 0, roadEnd);
         [-0.6, 0.6].forEach(function (tu) { if (tu > el && tu < er) rect("rgba(0,0,0,0.055)", tu - 0.25, tu + 0.25, 0, roadEnd); });
         if (st.opp !== 0 && -3.5 > el) [-4.1, -2.9].forEach(function (tu) { if (tu > el) rect("rgba(0,0,0,0.05)", tu - 0.25, tu + 0.25, 0, roadEnd); });
       }
@@ -3519,7 +3749,7 @@
     drawVehicle({ kind: "car", hl: CAR.hl, hw: CAR.hw, color: COL.red, blink: G.p.blink, brake: keys.brake && Math.abs(G.p.v) > 0.3 }, { x: G.p.x, y: G.p.y, a: G.p.a });
     ctx.restore();
     if (G_NIGHT) drawNight();
-    if (G.lesson.weather === "rain") drawRain();
+    if (G.weather === "rain") drawRain();
     drawSigns();
     drawLights();
     drawHud(pc);
@@ -3656,6 +3886,16 @@
     miniTileN++;
     return (miniTiles[k] = c);
   }
+  function updateGpsPath() {
+    var A = mapArea();
+    if (!A || !G || !G.gps || !window.RIKTIG || !window.RIKTIG.routePath) { if (G) G.gpsPath = null; return; }
+    if (!A._distFor || A._distName !== G.gps) {
+      A._distName = G.gps;
+      A._distFor = window.RIKTIG.routeTo(A, G.gps);
+    }
+    G.gpsPath = window.RIKTIG.routePath(A, G.p.x, G.p.y, A._distFor, G.gps, G.p.a);
+    miniT = -9;
+  }
   function drawMini() {
     var A = mapArea();
     if (!A) return;
@@ -3672,13 +3912,6 @@
     var reach = span * 0.8, t0x = Math.floor((p.x - reach) / MT), t1x = Math.floor((p.x + reach) / MT), t0y = Math.floor((p.y - reach) / MT), t1y = Math.floor((p.y + reach) / MT);
     for (var tx = t0x; tx <= t1x; tx++) for (var ty = t0y; ty <= t1y; ty++) ctx.drawImage(miniTile(A, tx, ty), tx * MT, ty * MT, MT + 0.5, MT + 0.5);
     drawPieces();
-    if (G.gps) {   // the street we are going to, in the GPS colour
-      ctx.strokeStyle = "rgba(12,210,157,0.9)"; ctx.lineCap = ctx.lineJoin = "round"; ctx.lineWidth = 5;
-      A.edges.forEach(function (e) {
-        if ((e.tags.name || (e.tags.ref ? "Väg " + e.tags.ref.split(";")[0] : "")) !== G.gps) return;
-        ctx.beginPath(); e.pts.forEach(function (q, i) { if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); }); ctx.stroke();
-      });
-    }
     ctx.restore();
     var sat = !!store.miniSat && A.lat != null;
     if (sat) {
@@ -3692,6 +3925,22 @@
         if (im) ctx.drawImage(im, (tx0 + i - fx) * 256, (ty0 + j - fy) * 256, 256.6, 256.6);
         if (store.miniSat === 2 && (im = tileImg(SAT_Z, tx0 + i, ty0 + j, ROADS_URL))) ctx.drawImage(im, (tx0 + i - fx) * 256, (ty0 + j - fy) * 256, 256.6, 256.6);
       }
+      ctx.restore();
+    }
+    if (G.gps) {
+      ctx.save();
+      ctx.translate(size / 2, size * 0.6); ctx.rotate(-p.a); ctx.scale(sc, sc); ctx.translate(-p.x, -p.y);
+      ctx.lineCap = ctx.lineJoin = "round";
+      if (G.gpsPath && G.gpsPath.length >= 2) {
+        ctx.beginPath(); G.gpsPath.forEach(function (q, i) { if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); });
+        ctx.strokeStyle = "rgba(6,35,26,0.75)"; ctx.lineWidth = 7.5; ctx.stroke();
+        ctx.strokeStyle = "rgba(12,210,157,0.95)"; ctx.lineWidth = 4.2; ctx.stroke();
+      }
+      ctx.strokeStyle = "rgba(255,192,64,0.88)"; ctx.lineWidth = 5;
+      A.edges.forEach(function (e) {
+        if ((e.tags.name || (e.tags.ref ? "Väg " + e.tags.ref.split(";")[0] : "")) !== G.gps) return;
+        ctx.beginPath(); e.pts.forEach(function (q, i) { if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); }); ctx.stroke();
+      });
       ctx.restore();
     }
     // The car: an arrow pointing ahead.
@@ -3760,10 +4009,15 @@
       hud.gear.hidden = !showGear;
       if (showGear) { hud.gear.textContent = G.p.gear || "D"; hud.gear.classList.toggle("rev", G.p.gear === "R"); }
     }
-    if (G.p.blink && on !== G.lastOn) tick();
+    if (hud.cruise) {
+      var showCr = !!(G.cruiseV > 0) && !store.view3d;
+      hud.cruise.hidden = !showCr;
+      if (showCr) hud.cruise.textContent = "CRUISE " + Math.round(G.cruiseV * KMH);
+    }
+    if (G.p.blink && on !== G.lastOn) tick(1, !on);
     G.lastOn = on;
   }
-  var hud = { street: document.getElementById("street"), speed: document.getElementById("speed"), limit: document.getElementById("limit"), gear: document.getElementById("hudGear"), l: document.getElementById("hudL"), r: document.getElementById("hudR"),
+  var hud = { street: document.getElementById("street"), speed: document.getElementById("speed"), limit: document.getElementById("limit"), gear: document.getElementById("hudGear"), cruise: document.getElementById("hudCruise"), l: document.getElementById("hudL"), r: document.getElementById("hudR"),
     bl: document.getElementById("bl"), br: document.getElementById("br"), kl: document.getElementById("kl"), kr: document.getElementById("kr") };
 
   function updateCam(dt) {
@@ -3816,6 +4070,7 @@
     }
     if (use3d) { window.SPEL3D.render(G, dt); drawHud(); }
     else { if (window.SPEL3D) window.SPEL3D.hide(); draw(); }
+    updateAudio();
     viewBtn.textContent = use3d ? "2D" : "3D";
   }
   var viewBtn = document.getElementById("view");
@@ -3827,7 +4082,7 @@
     var el = document.getElementById(id); if (el) el.scrollTop = 0;
     if (id === "game") resize();
   }
-  function pause() { if (!G || G.over) return; G.paused = true; document.getElementById("endRun").hidden = !G.lesson.endless; keys.gas = keys.brake = keys.left = keys.right = false; if (window.speechSynthesis) speechSynthesis.cancel(); siren(0); show("paused"); }
+  function pause() { if (!G || G.over) return; G.paused = true; document.getElementById("endRun").hidden = !G.lesson.endless; var pg = document.getElementById("pauseGps"); if (pg) pg.hidden = !(G.lesson.real && !G.lesson.exam); keys.gas = keys.brake = keys.left = keys.right = false; honk(false); muteAudio(); if (window.speechSynthesis) speechSynthesis.cancel(); siren(0); show("paused"); }
   function rewind5s() {
     if (!G || !G.crashed || G.lesson.exam) return;
     clearTimeout(G.resultTimer);
@@ -3868,7 +4123,7 @@
   }
   document.getElementById("rewindBtn").addEventListener("click", rewind5s);
   function finish() {
-    G.over = true; siren(0);
+    G.over = true; siren(0); honk(false); muteAudio();
     if (sirenGain) sirenGain.gain.value = 0;
     var serious = G.faults.filter(function (f) { return f.serious; }).length, minor = G.faults.length - serious;
     var ok = serious === 0 && minor <= 2;
@@ -3904,6 +4159,17 @@
     v.className = "verdict " + (ok || endless && !G.crashed ? "ok" : "no");
     document.getElementById("summary").textContent = G.faults.length === 0 ? "Inga fel alls. Läraren är nöjd!" :
       (serious ? serious + (serious === 1 ? " allvarligt fel" : " allvarliga fel") : "Inga allvarliga fel") + (minor ? ", " + minor + (minor === 1 ? " mindre anmärkning" : " mindre anmärkningar") : "") + ".";
+    var ecoEl = document.getElementById("ecoNote");
+    if (ecoEl) {
+      var ecoDist = Math.max(0, G.p.s) + (G.distOff || 0);
+      if (G.eco && G.t >= 5 && ecoDist >= 40 && !G.crashed) {
+        ecoEl.hidden = false;
+        ecoEl.textContent = (G.eco.hardBrakes === 0 && G.eco.harshAccel <= 1)
+          ? "🌿 Körstil: Mjuk och sparsam körning — bra framförhållning!"
+          : "🌿 Körstil: " + (G.eco.hardBrakes ? G.eco.hardBrakes + (G.eco.hardBrakes === 1 ? " hård inbromsning" : " hårda inbromsningar") : "bra bromsning") +
+            (G.eco.harshAccel > 1 ? ", " + G.eco.harshAccel + " kraftiga gaspådrag" : "") + ". Släpp gasen tidigare inför korsningar för mjukare körning.";
+      } else ecoEl.hidden = true;
+    }
     buildQuiz();
     var list = document.getElementById("faultList"); list.innerHTML = "";
     var grouped = [];
@@ -3933,7 +4199,7 @@
     addFaultGroup("⚠️ Allvarliga regelbrott", seriousList, true);
     addFaultGroup("📝 Mindre misstag att slipa på", minorList, false);
     document.getElementById("rewindBtn").hidden = !(G.crashed && !G.lesson.exam);
-    document.getElementById("next").hidden = endless || !(ok && G.idx < LESSONS.length - 1);
+    document.getElementById("next").hidden = endless || G.lesson.id === "provReal" || !(ok && G.idx < LESSONS.length - 1);
     G.resultTimer = setTimeout(function () { if (G && G.over) show("result"); }, 300);
   }
   function dayKey(off) { var dt = new Date(Date.now() + off * 864e5); return dt.getFullYear() + "-" + (dt.getMonth() + 1) + "-" + dt.getDate(); }
@@ -3951,7 +4217,7 @@
     { id: "ten", icon: "🔟", name: "Tio körningar", test: function () { return (store.runs || 0) >= 10; } },
     { id: "exam", icon: "🎓", name: "Körkortsklar", test: function () { return stars("prov") >= 2; } },
     { id: "streak", icon: "🔥", name: "Tre dagar i rad", test: function () { return ((store.daily || {}).streak || 0) >= 3; } },
-    { id: "all", icon: "🏆", name: "Alla lektioner godkända", test: function () { return LESSONS.every(function (L) { return L.id === "fri" || L.daily || L.endless || stars(L.id) >= 2; }); } }
+    { id: "all", icon: "🏆", name: "Alla lektioner godkända", test: function () { return LESSONS.every(function (L) { return L.id === "fri" || L.id === "provReal" || L.daily || L.endless || stars(L.id) >= 2; }); } }
   ];
   // Questions from the theory part on the rule behind each fault (picture questions left out).
   var QTOPIC = {
@@ -4058,7 +4324,7 @@
     document.getElementById("badgeText").textContent = got ? got + " av " + BADGES.length + " körkortsmärken" : "Samla körkortsmärken genom att bli godkänd på lektionerna.";
     var GROUP = { oandlig: "Kör fritt", stad: "Grunder", prov: "Prov" , special: "Mer att öva" };
     LESSONS.forEach(function (L, i) {
-      if (L.daily) return;
+      if (L.daily || L.id === "provReal") return;
       if (GROUP[L.id]) { var gh = document.createElement("div"); gh.className = "group"; gh.textContent = GROUP[L.id]; box.appendChild(gh); }
       var b = document.createElement("button"); b.type = "button"; b.className = "lesson";
       var st = (store.stars || {})[L.id], best = store.best[L.id];
@@ -4072,14 +4338,31 @@
     var v = document.getElementById("optVoice"), s = document.getElementById("optSound");
     v.checked = !!store.voice; s.checked = !!store.sound;
     document.getElementById("opt3d").checked = !!store.view3d;
+    document.getElementById("optGfx").value = /^(high|fast)$/.test(store.gfx) ? store.gfx : "auto";
     document.getElementById("optCalm").checked = !!store.calm;
+    document.getElementById("optWeather").value = store.weather || "";
+    document.getElementById("optWeatherQuick").value = store.weather || "";
     document.getElementById("optFacts").checked = store.facts !== false;
     document.getElementById("optTraffic").value = String(store.traffic || 0);
-    document.getElementById("optSteer").value = store.steer === "auto" || store.steer === "tilt" ? store.steer : "manual";
+    document.getElementById("optSteer").value = /^(auto|tilt|drag)$/.test(store.steer) ? store.steer : "manual";
     document.getElementById("optWalkers").value = String(store.walkers || 0);
     document.getElementById("pad").hidden = false;
+    setMenuTab(store.tab || "here");
     syncVoiceBox();
   }
+  function setMenuTab(tab) {
+    if (!/^(here|lessons|settings)$/.test(tab)) tab = "here";
+    store.tab = tab;
+    document.querySelectorAll("#menuTabs button").forEach(function (b) { b.classList.toggle("on", b.dataset.tab === tab); });
+    ["here", "lessons", "settings"].forEach(function (t) {
+      var id = t === "here" ? "tabHere" : t === "lessons" ? "tabLessons" : "tabSettings";
+      var el = document.getElementById(id);
+      if (el) el.hidden = t !== tab;
+    });
+  }
+  document.querySelectorAll("#menuTabs button").forEach(function (b) {
+    b.addEventListener("click", function () { setMenuTab(b.dataset.tab); saveStore(); });
+  });
   function syncVoiceBox() {
     var vb = document.getElementById("voiceBox");
     if (vb) vb.hidden = !store.voice || !(window.ROST && window.ROST.available);
@@ -4101,8 +4384,16 @@
   document.getElementById("optWalkers").addEventListener("change", function (e) { store.walkers = +e.target.value; saveStore(); });
   document.getElementById("optFacts").addEventListener("change", function (e) { store.facts = e.target.checked; saveStore(); });
   document.getElementById("opt3d").addEventListener("change", function (e) { store.view3d = e.target.checked; saveStore(); });
+  document.getElementById("optGfx").addEventListener("change", function (e) { store.gfx = e.target.value; saveStore(); });
   document.getElementById("optCalm").addEventListener("change", function (e) { store.calm = e.target.checked; applyCalm(); saveStore(); });
-  document.getElementById("optSound").addEventListener("change", function (e) { store.sound = e.target.checked; saveStore(); ensureAudio(); });
+  function setWeatherChoice(val) {
+    store.weather = val; saveStore();
+    document.getElementById("optWeather").value = val;
+    document.getElementById("optWeatherQuick").value = val;
+  }
+  document.getElementById("optWeather").addEventListener("change", function (e) { setWeatherChoice(e.target.value); });
+  document.getElementById("optWeatherQuick").addEventListener("change", function (e) { setWeatherChoice(e.target.value); });
+  document.getElementById("optSound").addEventListener("change", function (e) { store.sound = e.target.checked; saveStore(); if (store.sound) ensureAudio(); else { honk(false); muteAudio(); siren(0); } });
   document.getElementById("pause").addEventListener("click", pause);
   // ---------- real roads: pick a place ----------
   var realArea = null, realIdx = -1, placeBusy = false, realDest = null, realAt = null;   // realAt: the spot picked on the satellite map
@@ -4113,7 +4404,12 @@
     eskilstuna: { name: "Eskilstuna", file: "eskilstuna.json", lat: 59.3712, lon: 16.5094 },
     skogstorp: { name: "Skogstorp", file: "skogstorp.json", lat: 59.32496, lon: 16.48529 }
   };
-  var homeAreas = {}, homeBusy = false, gpsHome = "eskilstuna";
+  var homeAreas = {}, homeBusy = false, gpsHome = "eskilstuna", gpsMidDrive = false;
+  var ANELL_AT = { x: 299, y: 564 };
+  var GPS_QUICK = {
+    eskilstuna: ["Kungsgatan", "Drottninggatan", "Nygatan", "Strandgatan", "Cpl Tuna Park"],
+    skogstorp: ["Rosenforsvägen", "Åsavägen", "Idrottsvägen", "Mariedalsvägen", "Skogstorpsvägen"]
+  };
   function eskMsg(id, t) { document.getElementById(id).textContent = t || ""; }
   function withHome(id, msgId, then) {
     if (homeAreas[id]) return then(homeAreas[id]);
@@ -4128,32 +4424,71 @@
   function driveHome(id, dest, at) {
     withHome(id, dest ? "gpsMsg" : "eskilMsg", function (area) {
       realArea = area; realDest = dest || null; realAt = at || null;
-      startLesson(LESSONS.findIndex(function (L) { return L.real; }));
+      startLesson(LESSONS.findIndex(function (L) { return L.real && !L.exam; }));
+    });
+  }
+  function startRealExam(id, at) {
+    withHome(id, "eskilMsg", function (area) {
+      var goals = window.RIKTIG && window.RIKTIG.examGoals ? window.RIKTIG.examGoals(area, at || { x: 0, y: 0 }) : [];
+      if (!goals.length) { eskMsg("eskilMsg", "Kunde inte planera körprovet här just nu."); return; }
+      realArea = area; realAt = at || null; realDest = goals[0];
+      startLesson(LESSONS.findIndex(function (L) { return L.id === "provReal"; }));
+      G.examGoals = goals; G.examStage = 0;
+      say("Välkommen till uppkörningen i " + area.name + ". Första målet är " + goals[0] + " (1 av " + goals.length + ").", "", true);
     });
   }
   document.getElementById("eskil").addEventListener("click", function () { driveHome("eskilstuna", null); });
   document.getElementById("skog").addEventListener("click", function () { driveHome("skogstorp", null); });
-  document.getElementById("anell").addEventListener("click", function () { driveHome("skogstorp", null, { x: 299, y: 564 }); });
+  document.getElementById("anell").addEventListener("click", function () { driveHome("skogstorp", null, ANELL_AT); });
+  document.getElementById("examEskil").addEventListener("click", function () { startRealExam("eskilstuna", null); });
+  document.getElementById("examSkog").addEventListener("click", function () { startRealExam("skogstorp", ANELL_AT); });
   // Streets driven to lately, newest first; older saves held only Eskilstuna's names.
   function gpsLast() { return (store.gpsLast || []).map(function (x) { return typeof x === "string" ? { p: "eskilstuna", n: x } : x; }); }
+  function pickGpsStreet(n) {
+    store.gpsLast = [{ p: gpsHome, n: n }].concat(gpsLast().filter(function (x) { return x.p !== gpsHome || x.n !== n; })).slice(0, 6); saveStore();
+    if (gpsMidDrive && G && realArea) {
+      gpsMidDrive = false;
+      G.gps = n; realDest = n; G.resyncT = -99;
+      document.getElementById("gps").hidden = false;
+      resyncRealCourse(realArea);
+      G.paused = false; show("game"); lastFrame = performance.now();
+      say("Nytt GPS-mål: " + n + ".", "", true);
+      return;
+    }
+    var startAt = gpsHome === "skogstorp" && store.gpsStart === "anell" ? ANELL_AT : null;
+    driveHome(gpsHome, n, startAt);
+  }
   function gpsButton(box, n) {
     var b = document.createElement("button"); b.type = "button"; b.className = "btn"; b.textContent = "📍 " + n;
-    b.addEventListener("click", function () {
-      store.gpsLast = [{ p: gpsHome, n: n }].concat(gpsLast().filter(function (x) { return x.p !== gpsHome || x.n !== n; })).slice(0, 6); saveStore();
-      driveHome(gpsHome, n);
-    });
+    b.addEventListener("click", function () { pickGpsStreet(n); });
     box.appendChild(b);
   }
   function gpsList() {
-    var q = document.getElementById("gpsQ").value.trim().toLowerCase(), box = document.getElementById("gpsList"), A = homeAreas[gpsHome];
+    var q = document.getElementById("gpsQ").value.trim().toLowerCase(), box = document.getElementById("gpsList"), A = gpsMidDrive ? realArea : homeAreas[gpsHome];
     box.innerHTML = "";
+    var homesEl = document.getElementById("gpsHomes"), startRow = document.getElementById("gpsStartRow"), quickBox = document.getElementById("gpsQuick");
+    if (homesEl) homesEl.hidden = !!gpsMidDrive;
+    if (startRow) {
+      startRow.hidden = gpsMidDrive || gpsHome !== "skogstorp";
+      startRow.querySelectorAll("button").forEach(function (b) { b.classList.toggle("on", b.dataset.start === (store.gpsStart || "center")); });
+    }
+    if (quickBox) {
+      quickBox.innerHTML = "";
+      if (!q) {
+        (GPS_QUICK[gpsHome] || []).forEach(function (n) {
+          var qb = document.createElement("button"); qb.type = "button"; qb.textContent = n;
+          qb.addEventListener("click", function () { pickGpsStreet(n); });
+          quickBox.appendChild(qb);
+        });
+      }
+    }
     document.querySelectorAll("#gpsHomes button").forEach(function (b) { b.classList.toggle("on", b.dataset.home === gpsHome); });
     if (!A) return;
     var all = A.streetList || (A.streetList = window.RIKTIG.streets(A));
     var hits = q ? all.filter(function (n) { return n.toLowerCase().indexOf(q) >= 0; }) : [];
     hits.sort(function (a, b) { return (a.toLowerCase().indexOf(q) === 0 ? 0 : 1) - (b.toLowerCase().indexOf(q) === 0 ? 0 : 1); });
     hits.slice(0, 8).forEach(function (n) { gpsButton(box, n); });
-    eskMsg("gpsMsg", q && !hits.length ? "Hittade ingen gata med det namnet i " + HOMES[gpsHome].name + "." : "");
+    eskMsg("gpsMsg", q && !hits.length ? "Hittade ingen gata med det namnet i " + (A.name || HOMES[gpsHome].name) + "." : "");
     var last = gpsLast().filter(function (x) { return x.p === gpsHome; });
     if (!q && last.length) {
       var h = document.createElement("div"); h.className = "group"; h.textContent = "Senast"; box.appendChild(h);
@@ -4162,10 +4497,24 @@
   }
   function gpsOpen(id) {
     gpsHome = id; gpsList();
+    if (gpsMidDrive && realArea) { gpsList(); document.getElementById("gpsQ").focus(); return; }
     withHome(id, "gpsMsg", function () { gpsList(); document.getElementById("gpsQ").focus(); });
   }
   document.getElementById("eskilGps").addEventListener("click", function () {
+    gpsMidDrive = false;
     show("gpsPick"); document.getElementById("gpsQ").value = ""; gpsOpen(store.gpsHome || "eskilstuna");
+  });
+  var pauseGpsBtn = document.getElementById("pauseGps");
+  if (pauseGpsBtn) {
+    pauseGpsBtn.addEventListener("click", function () {
+      if (!G || !realArea) return;
+      gpsMidDrive = true;
+      var homeGuess = realArea.name === "Skogstorp" ? "skogstorp" : "eskilstuna";
+      show("gpsPick"); document.getElementById("gpsQ").value = ""; gpsOpen(homeGuess);
+    });
+  }
+  document.querySelectorAll("#gpsStartRow button").forEach(function (b) {
+    b.addEventListener("click", function () { store.gpsStart = b.dataset.start; saveStore(); gpsList(); });
   });
   function updateSafety() {
     var items = document.querySelectorAll("#safetyList .safety-item"), done = 0;
@@ -4189,7 +4538,7 @@
     b.addEventListener("click", function () { store.gpsHome = b.dataset.home; saveStore(); document.getElementById("gpsQ").value = ""; gpsOpen(b.dataset.home); });
   });
   document.getElementById("gpsQ").addEventListener("input", gpsList);
-  document.getElementById("gpsBack").addEventListener("click", function () { buildMenu(); show("menu"); });
+  document.getElementById("gpsBack").addEventListener("click", function () { if (gpsMidDrive && G) { gpsMidDrive = false; show("paused"); } else { buildMenu(); show("menu"); } });
   function placeMsg(t) { document.getElementById("placeMsg").textContent = t || ""; }
   function placeButtons(list, title) {
     var box = document.getElementById("placeList"); box.innerHTML = "";
@@ -4406,10 +4755,15 @@
     loadPlace({ name: "platsen du valde", lat: lat, lon: lon, pin: true }, spMsg, function () { spOn = false; });
   });
   document.getElementById("resume").addEventListener("click", function () { G.paused = false; show("game"); });
-  document.getElementById("restart").addEventListener("click", function () { startLesson(G.idx); });
+  function restartCurrent() {
+    if (G && G.lesson.id === "provReal" && realArea) {
+      startRealExam(realArea.name === "Skogstorp" ? "skogstorp" : "eskilstuna", realAt);
+    } else startLesson(G.idx);
+  }
+  document.getElementById("restart").addEventListener("click", restartCurrent);
   document.getElementById("quit").addEventListener("click", function () { G = null; buildMenu(); show("menu"); });
   document.getElementById("endRun").addEventListener("click", function () { G.paused = false; show("game"); finish(); });
-  document.getElementById("again").addEventListener("click", function () { startLesson(G.idx); });
+  document.getElementById("again").addEventListener("click", restartCurrent);
   document.getElementById("next").addEventListener("click", function () { startLesson(G.idx + 1); });
   document.getElementById("toMenu").addEventListener("click", function () { G = null; buildMenu(); show("menu"); });
   // Touch buttons only where there is touch.
@@ -4770,6 +5124,8 @@
       make: function () { return makeFree(false, rng(dayNumber()), true, true); }, steps: [] },
     { id: "prov", icon: "🎓", name: "Uppkörning", what: "Ett körprov med inspektör: en lång runda där allt bedöms tyst, och resultatet kommer efteråt", exam: true,
       make: function () { return makeFree(true); }, steps: [] },
+    { id: "provReal", icon: "🎓", name: "Uppkörning på riktiga gator", what: "Körprov med inspektör i Eskilstuna eller Skogstorp", exam: true, real: true,
+      make: function () { return window.RIKTIG.steps(realArea, { jh: JH, rbArm: RB.arm, dest: realDest, at: realAt, exam: true }); }, steps: [] },
     { id: "fri", icon: "🎲", name: "Fri körning", what: "En ny slumpad runda varje gång, som ett uppkörningsprov", make: makeFree, steps: [] }
   ];
 

@@ -11,7 +11,7 @@
   var GROUND_PX = 2048, GROUND_M = 190, AHEAD = 25;   // ground texture size and how far ahead its centre sits
   var renderer = null, scene, camera, cockpit, wheel, grass, ground, groundCv, groundTex, gctx, canvas;
   var groundAt = null, lastG = null, lastCourse = null, lastPieces = 0, objs = [], npcMeshes = {}, signMeshes = [], lightSets = [];
-  var camA = 0, wheelA = 0, prevA = null, failed = false, mirrorTick = 0;
+  var camA = 0, wheelA = 0, prevA = null, failed = false, mirrorTick = 0, fastGfx = false, lastFastGfx = null;
   // Looking around: the rig is the car's seat, the camera the driver's head turned by dragging the mouse.
   var rig, lookY = 0, lookP = 0, dragging = null, lookKey = 0, lookHeld = 0, NECK = 0.09, lastLook = { "-1": -99, "1": -99 };
   var mats = {}, geos = {};
@@ -63,7 +63,13 @@
     tex.magFilter = tex.minFilter = T.NearestFilter; tex.needsUpdate = true;
     if (hU.hMap.value) hU.hMap.value.dispose();
     hU.hMap.value = tex; hU.hBox.value.set(g.x0, g.y0, g.step, g.n);
+    if (scene) scene.traverse(noCull);
   }
+  function isFastGfx(G) {
+    var g = (G && G.gfx) || "auto";
+    return g === "fast" || (g === "auto" && ((window.matchMedia && window.matchMedia("(pointer: coarse)").matches) || window.innerWidth <= 560));
+  }
+  function markNoCull(o) { if (o && hU.hOn.value) o.traverse(noCull); return o; }
 
   function keep(x) { x.userData.keep = true; return x; }
   function mat(color, basic) {
@@ -112,6 +118,7 @@
     window.addEventListener("resize", resize);
     resize();
     mouseLook();
+    markNoCull(scene);
   }
   // Hold a mouse button on the 3D view and drag to look around; the view turns back ahead on release.
   // Mouse only: on a phone the screen is the pedals and blinkers.
@@ -448,6 +455,7 @@
   function renderMirrors(G, p, a) {
     var fx = Math.sin(a), fy = -Math.cos(a), rx = Math.cos(a), ry = Math.sin(a);
     var all = mirrorTick === 0 || gearR || p.blink !== 0 || Math.abs(lookY) > 0.35;
+    if (fastGfx && !all && (mirrorTick % 2 === 1)) { mirrorTick++; return; }
     var idx = mirrorTick % mirrors.length;
     mirrorTick++;
     var visC = clouds ? clouds.visible : false, visS = starField ? starField.visible : false, visF = flakes ? flakes.visible : false;
@@ -601,10 +609,10 @@
     renderer.autoClear = true;
   }
   var gearR = false;
-  function drawCluster(kmh, limit, blink, on, high, tripKm, rpmFrac) {
+  function drawCluster(kmh, limit, blink, on, high, tripKm, rpmFrac, cruiseKmh) {
     var rpmStep = Math.round((rpmFrac || 0) * 20);
     var tripTxt = (tripKm || 0).toFixed(1).replace(".", ",");
-    var key = kmh + "|" + limit + "|" + blink + "|" + on + "|" + high + "|" + gearR + "|" + tripTxt + "|" + rpmStep;
+    var key = kmh + "|" + limit + "|" + blink + "|" + on + "|" + high + "|" + gearR + "|" + tripTxt + "|" + rpmStep + "|" + (cruiseKmh || 0);
     if (key === clusterKey) return;
     clusterKey = key;
     var x = clusterCv.getContext("2d"), W = 640, H = 220;
@@ -660,6 +668,7 @@
     x.fillStyle = gearR ? "#ffc040" : "#0cd29d"; x.font = "800 21px system-ui, sans-serif"; x.fillText(gearR ? "R" : "D", 268, 174);
     x.fillStyle = "#9aa5b2"; x.font = "600 16px system-ui, sans-serif"; x.fillText(tripTxt + " km", 342, 174);
     if (high) { x.fillStyle = "#3f8cff"; x.font = "800 24px system-ui, sans-serif"; x.fillText("≡D", 320, 34); }
+    if (cruiseKmh > 0) { x.fillStyle = "#0cd29d"; x.font = "800 15px system-ui, sans-serif"; x.fillText("CRUISE " + cruiseKmh, 320, 56); }
     [-1, 1].forEach(function (d) {
       var lit = blink === d && on, ax = d < 0 ? 236 : 404;
       x.fillStyle = lit ? "#3ee07a" : "#18241d"; x.beginPath();
@@ -718,6 +727,7 @@
 
   function resize() {
     if (!renderer) return;
+    renderer.setPixelRatio(Math.min(fastGfx ? 1.5 : 2, window.devicePixelRatio || 1));
     var w = window.innerWidth, h = window.innerHeight, asp = w / h;
     renderer.setSize(w, h, false);
     camera.aspect = asp;
@@ -889,7 +899,7 @@
     var tex = new T.CanvasTexture(cv);
     if (T.SRGBColorSpace) tex.colorSpace = T.SRGBColorSpace;
     tex.anisotropy = Math.min(4, renderer ? renderer.capabilities.getMaxAnisotropy() : 1);
-    facadeMat = keep(new T.MeshLambertMaterial({ map: tex, vertexColors: true, side: T.DoubleSide }));
+    facadeMat = keep(new T.MeshLambertMaterial({ map: tex, vertexColors: true, side: T.DoubleSide, emissive: night ? 0x261e12 : 0x000000 }));
     return facadeMat;
   }
   function ribbon(pos, pts, w, y) {
@@ -968,7 +978,7 @@
     if (foot.length) mapRoads.push(flatMesh(foot, "#b8b3a6"));
     if (rbal.length) mapRoads.push(flatMesh(rbal, "#8a8074"));
     if (rail.length) mapRoads.push(flatMesh(rail, "#3c3f44"));
-    mapRoads.forEach(function (m) { scene.add(m); });
+    mapRoads.forEach(function (m) { markNoCull(m); scene.add(m); });
     mapAt = { x: p.x, y: p.y };
   }
   var busParts = null;
@@ -1095,7 +1105,9 @@
       var vWin0 = (3 - rowIdx) * 0.25 + pad, vWin1 = (4 - rowIdx) * 0.25 - pad;
       var vDoor0 = (1 - rowIdx) * 0.25 + pad, vDoor1 = (2 - rowIdx) * 0.25 - pad;
       var shade = 0.94 + ((h.id * 17) % 11) * 0.01;
-      var rc = isChurch ? new T.Color(0x3a5a4e) : (isInd || big >= 360) ? flatRoofCols[h.id % flatRoofCols.length] : new T.Color(COL.roofs[Math.floor(h.id / 7) % COL.roofs.length]);
+      var snowRoofCol = new T.Color(0xe6ecf0);
+      var rc = isChurch ? new T.Color(0x3a5a4e) : (isInd || big >= 360) ? flatRoofCols[h.id % flatRoofCols.length].clone() : new T.Color(COL.roofs[Math.floor(h.id / 7) % COL.roofs.length]);
+      if (snowy) rc.lerp(snowRoofCol, isChurch ? 0.35 : 0.68);
       var isWoodVilla = !isShed && !isInd && !isChurch && (styleIdx === 0 || styleIdx === 1 || styleIdx === 4 || styleIdx === 7);
       var trimCol = new T.Color(0xf2f0e8), balcSlab = new T.Color(0xd0cdc5), balcRail = new T.Color(0x3a424c);
       var chimCol = new T.Color(h.id % 2 ? 0x8b4636 : 0x3a3f46), chimCap = new T.Color(0x22262b);
@@ -1426,7 +1438,12 @@
           pos.push(t.x + part[5] + rx * part[1], P2[i + 1] * part[2] + part[3], t.y + part[6] + rz * part[1]);
           nrm.push(nrx, N2[i + 1], nrz);
           var sh = ao ? (0.78 + (N2[i + 1] + 1) * 0.15 + nrx * 0.08) : 1;
-          col.push(Math.min(1, Math.max(0, part[4].r * sh)), Math.min(1, Math.max(0, part[4].g * sh)), Math.min(1, Math.max(0, part[4].b * sh)));
+          var cr = part[4].r * sh, cg = part[4].g * sh, cb = part[4].b * sh;
+          if (snowy && (ao || part[0] === treeParts.spruce) && N2[i + 1] > 0.12) {
+            var sf = Math.min(0.65, (N2[i + 1] - 0.12) * 0.85);
+            cr += (0.90 - cr) * sf; cg += (0.93 - cg) * sf; cb += (0.95 - cb) * sf;
+          }
+          col.push(Math.min(1, Math.max(0, cr)), Math.min(1, Math.max(0, cg)), Math.min(1, Math.max(0, cb)));
         }
       });
       // Mossy Swedish granite boulders tucked beside woodland pines/spruces (clear of roads).
@@ -1526,7 +1543,7 @@
       wg.setAttribute("color", new T.Float32BufferAttribute(wCol, 3)); wg.setAttribute("uv", new T.Float32BufferAttribute(wUv, 2));
       grp.add(new T.Mesh(wg, makeFacadeMat()));
     }
-    scene.add(grp);
+    markNoCull(grp); scene.add(grp);
     return { mesh: grp, hidden: hidden, hs: hs.concat(tr) };
   }
   function updateMap(api, G) {
@@ -1567,7 +1584,7 @@
   }
 
   // ---------- things along the road ----------
-  function place(o, x, y, a) { o.position.x = x; o.position.z = y; o.rotation.y = -a; scene.add(o); objs.push(o); return o; }
+  function place(o, x, y, a) { o.position.x = x; o.position.z = y; o.rotation.y = -a; markNoCull(o); scene.add(o); objs.push(o); return o; }
   function ensureShadowMat() {
     if (!shadowMat) shadowMat = keep(new T.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false }));
     return shadowMat;
@@ -1971,7 +1988,7 @@
     var face = new T.Mesh(new T.PlaneGeometry(1.15, 1.15), faceMat);
     face.position.set(0, 2.55, 0.03); g.add(face);
     var back = mesh(signBackGeo(sg), mat(0x888e96), 0, 2.55, 0.01); back.rotation.y = Math.PI; g.add(back);
-    g.position.set(q.x, 0, q.y); g.rotation.y = -pose.a; scene.add(g);
+    g.position.set(q.x, 0, q.y); g.rotation.y = -pose.a; markNoCull(g); scene.add(g);
     return { obj: g, mat: faceMat, x: q.x, y: q.y, a: pose.a };
   }
 
@@ -1987,7 +2004,7 @@
         var l = mesh(new T.CylinderGeometry(0.15, 0.15, 0.06, 12), m, 0, 3.54 - i * 0.38, 0.17); l.rotation.x = Math.PI / 2; g.add(l);
         return { m: m, on: col };
       });
-      g.position.set(q.x, 0, q.y); g.rotation.y = rotY; scene.add(g);
+      g.position.set(q.x, 0, q.y); g.rotation.y = rotY; markNoCull(g); scene.add(g);
       set.groups.push(g); set.lamps.push({ arm: arm, lamps: lamps });
     }
     [270, 0, 90, 180].forEach(function (arm) {
@@ -2020,14 +2037,14 @@
         var m = new T.MeshBasicMaterial({ color: 0x40262a }), l = mesh(new T.CylinderGeometry(0.15, 0.15, 0.05, 10), m, x, 2.6, 0.13);
         l.rotation.x = Math.PI / 2; g.add(l); set.lamps.push(m);
       });
-      g.position.set(q.x, 0, q.y); g.rotation.y = -(pose.a + o[2]); scene.add(g); objs.push(g);
+      g.position.set(q.x, 0, q.y); g.rotation.y = -(pose.a + o[2]); markNoCull(g); scene.add(g); objs.push(g);
     });
     [[2.6, -5, 1], [-6.1, 5, -1]].forEach(function (b) {
       var q = api.toG(pose, b[0], b[1]), base = new T.Group();
       base.add(mesh(box(0.35, 1.1, 0.35), mat(0xeceef0), 0, 0.55, 0));
       var pivot = new T.Group(); pivot.position.y = 1.0; base.add(pivot);
       for (var i = 0; i < 5; i++) pivot.add(mesh(box(0.8, 0.12, 0.08), mat(i % 2 ? 0xe03832 : 0xeceef0), -b[2] * (i * 0.8 + 0.4), 0, 0));
-      base.position.set(q.x, 0, q.y); base.rotation.y = -pose.a; scene.add(base); objs.push(base);
+      base.position.set(q.x, 0, q.y); base.rotation.y = -pose.a; markNoCull(base); scene.add(base); objs.push(base);
       set.arms.push({ pivot: pivot, side: b[2] });
     });
     return set;
@@ -2393,7 +2410,7 @@
       });
     }
     if (fig) { g.add(fig); Object.assign(g.userData, fig.userData); }
-    scene.add(g);
+    markNoCull(g); scene.add(g);
     return g;
   }
   // Three Swedish passenger-car silhouettes (sedan, kombi/station wagon, SUV) with glossy tinted glass,
@@ -2578,9 +2595,13 @@
   }
   var shadowMat = null;
 
-  var snowy = false, flakes = null, night = false, rainy = false, hemi, sun, beam, baseFog = [55, 135];
+  var snowy = false, flakes = null, night = false, rainy = false, hemi, sun, beam, baseFog = [55, 135], mapSnow = false;
   function setWeather(w) {
+    var prevSnow = snowy;
     snowy = w === "snow" || w === "ice"; night = w === "night"; rainy = w === "rain";
+    if (prevSnow !== snowy && Object.keys(mapTiles).length) { clearMap(); }
+    mapSnow = snowy;
+    if (facadeMat) facadeMat.emissive.setHex(night ? 0x261e12 : 0x000000);
     var sky = night ? 0x0b1222 : rainy ? 0x9aa5ae : snowy ? 0xd9dee2 : 0xc4dbec;
     hemi.intensity = night ? 0.12 : 1.0; sun.intensity = night ? 0.03 : 0.85;
     scene.background.setHex(sky); scene.fog.color.setHex(sky);
@@ -2594,7 +2615,7 @@
       for (var i = 0; i < n; i++) { pos[i * 3] = (Math.random() - 0.5) * 60; pos[i * 3 + 1] = Math.random() * 14; pos[i * 3 + 2] = (Math.random() - 0.5) * 60; }
       var geo = new T.BufferGeometry(); geo.setAttribute("position", new T.BufferAttribute(pos, 3));
       flakes = new T.Points(geo, new T.PointsMaterial({ color: rainy ? 0xc8d4de : 0xffffff, size: rainy ? 0.05 : 0.09, transparent: rainy, opacity: rainy ? 0.7 : 1 }));
-      scene.add(flakes);
+      markNoCull(flakes); scene.add(flakes);
     }
   }
   // Snow falls around the car; flakes that drop below the road start again at the top.
@@ -2622,11 +2643,25 @@
     if (failed) return;
     var api = window.SPEL.api;
     canvas.style.display = "";
+    fastGfx = isFastGfx(G);
+    if (fastGfx !== lastFastGfx) {
+      lastFastGfx = fastGfx;
+      MAP_R = fastGfx ? 340 : 500;
+      var wantPx = fastGfx ? 1024 : 2048;
+      if (GROUND_PX !== wantPx && groundCv) {
+        GROUND_PX = wantPx; groundCv.width = groundCv.height = GROUND_PX; groundAt = null;
+      }
+      resize();
+    }
+    var wNow = G.weather || G.lesson.weather;
     if (G !== lastG) {
-      clearAll(); lastG = G; lastCourse = G.course; lastPieces = 0; mirrorTick = 0; lastLook = { "-1": -99, "1": -99 }; camA = G.p.a; carPitch = 0; carRoll = 0; prevV3 = G.p.v; setWeather(G.lesson.weather);
+      clearAll(); lastG = G; lastCourse = G.course; lastPieces = 0; mirrorTick = 0; lastLook = { "-1": -99, "1": -99 }; camA = G.p.a; carPitch = 0; carRoll = 0; prevV3 = G.p.v; setWeather(wNow);
       // On the real map one sees far: the haze starts later and the painted forest ring moves out.
       var real = !!api.mapArea();
-      if (real) { scene.fog.near = 140; scene.fog.far = MAP_R; baseFog = [140, MAP_R]; }
+      if (real) {
+        var rf = night ? [26, 150] : rainy ? [34, 160] : snowy ? [42, 175] : [140, MAP_R];
+        scene.fog.near = rf[0]; scene.fog.far = rf[1]; baseFog = rf;
+      }
       forest.scale.set(real ? 2.7 : 1, real ? 1.6 : 1, real ? 2.7 : 1);
       camera.far = real ? 720 : 500; camera.updateProjectionMatrix();
     } else if (G.course !== lastCourse) {
@@ -2710,7 +2745,7 @@
     wheel.rotation.z = wheelA;
     stalk.rotation.z = -p.blink * 0.25;
     stalk.rotation.y = p.high ? 0.14 : 0;
-    var wiping = rainy || (snowy && G.lesson.weather !== "ice");
+    var wiping = rainy || (snowy && wNow !== "ice");
     if (wiperStalk) wiperStalk.rotation.z = wiping ? 0.18 : 0;
     if (wipers.length) {
       if (wiping) wiperPh += dt * (rainy ? 4.4 : 2.6);
@@ -2738,15 +2773,12 @@
     });
     var kmh = Math.round(Math.abs(p.v) * 3.6);
     var rpmFrac = kmh < 2 ? 0.13 : Math.min(0.92, 0.16 + ((kmh % 28) / 28) * 0.48 + (kmh / 160) * 0.28 + Math.max(0, accel) * 0.04);
-    drawCluster(kmh, G.limit || pc.limit, p.blink, Math.floor(G.t * 2.6) % 2 === 0, night && p.high, (Math.max(0, p.s) + (G.distOff || 0)) / 1000, rpmFrac);
+    drawCluster(kmh, G.limit || pc.limit, p.blink, Math.floor(G.t * 2.6) % 2 === 0, night && p.high, (Math.max(0, p.s) + (G.distOff || 0)) / 1000, rpmFrac, G.cruiseV > 0 ? Math.round(G.cruiseV * 3.6) : 0);
     var revActive = !!(gearR || G.revCam);
     if (infoScr) infoScr.visible = !revActive;
     if (revScr) revScr.visible = revActive;
     if (revOvScr) revOvScr.visible = revActive;
     if (!revActive) drawInfoScreen(G, pc);
-    // With hills on, three.js would leave out what it thinks is out of view from where things sit before
-    // the shader lifts them (the cockpit, 10 m up a hill, counted as below the eye), so nothing is left out.
-    if (hU.hOn.value) scene.traverse(noCull);
     renderMirrors(G, p, camA);
     if (revActive) renderRevCam(G, p, camA);
     renderer.render(scene, camera);
